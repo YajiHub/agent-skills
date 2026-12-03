@@ -274,11 +274,15 @@ end)
 -- =====================================================================
 -- 📊 STATUS BAR (Compact top right)
 -- =====================================================================
-wezterm.on('update-right-status', function(window)
-  window:set_right_status(wezterm.format {
+wezterm.on('update-status', function(window)
+  local clock = wezterm.format {
     { Foreground = { Color = graphite.muted } },
     { Text = ' ' .. wezterm.strftime '%H:%M' .. '  ' },
-  })
+  }
+  -- A changed status rebuilds the fancy tab bar even if the clock still reads
+  -- the same minute. The trailing ANSI resets make tab-count changes invisible.
+  local tab_count = #window:mux_window():tabs()
+  window:set_right_status(clock .. string.rep('\x1b[0m', tab_count))
 end)
 
 -- =====================================================================
