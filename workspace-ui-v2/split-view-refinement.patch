@@ -1,0 +1,278 @@
+--- a/split-view.ts
++++ b/split-view.ts
+@@ -202,6 +202,7 @@
+ interface Registry {
+ 	gen: number;
+ 	workspaceMode?: WorkspaceMode;
++	workspacePins?: Set<"thinking" | "tools">;
+ 	active?: OverlayHandle | null;
+ 	activeGen?: number;
+ 	/** The overlay's component, stored so the extension — the valid lifecycle
+@@ -261,7 +262,7 @@
+ let zoomed: PanelId | null = null;
+ 
+ const workspaceModes = {
+-	focus: { thinking: false, tools: true, files: false, diff: false, height: 6, toolWidth: 35, dockWidth: null, full: false },
++	focus: { thinking: false, tools: true, files: false, diff: false, height: 5, toolWidth: 35, dockWidth: null, full: false },
+ 	development: { thinking: true, tools: true, files: true, diff: true, height: 8, toolWidth: 40, dockWidth: null, full: false },
+ 	orchestration: { thinking: false, tools: true, files: false, diff: false, height: 9, toolWidth: 40, dockWidth: null, full: false },
+ 	review: { thinking: false, tools: true, files: true, diff: true, height: 10, toolWidth: 50, dockWidth: 48, full: true },
+@@ -270,6 +271,7 @@
+ type WorkspaceMode = keyof typeof workspaceModes;
+ let workspaceMode: WorkspaceMode = "development";
+ let workspaceMask = "";
++const workspacePins = REG.workspacePins ??= new Set<"thinking" | "tools">();
+ interface WorkspaceAgent {
+ 	id: string;
+ 	type: string;
+@@ -279,6 +281,8 @@
+ 	completedAt?: number;
+ 	model?: string;
+ 	tokens?: { total: number };
++	toolUses?: number;
++	cost?: number;
+ }
+ interface WorkspaceProject {
+ 	changeCount?: number;
+@@ -349,8 +353,8 @@
+ 		if (active[0]) parts.push(`Active · ${displayValue(active[0].type)}`);
+ 		if (waiting[0]) parts.push(`Next · ${displayValue(waiting[0].type)}`);
+ 	}
+-	if (!parts.length && !workspaceOrchestration()) return [];
+-	return [truncateToWidth(theme.fg("muted", "Agents · ") + (parts.join("  |  ") || "Idle"), width)];
++	if (!parts.length && workspaceMode === "focus") return [theme.fg("accent", "Focus")];
++	return [truncateToWidth(theme.fg("muted", workspaceMode === "focus" ? "Focus  │  Agents · " : "Agents · ") + (parts.join("  |  ") || "Idle"), width)];
+ }
+ 
+ function workspaceActivity(theme: Theme): Component {
+@@ -410,7 +414,10 @@
+ 		const elapsed = agent.status === "queued" ? "" :
+ 			formatDuration(Math.max(0, (agent.completedAt ?? Date.now()) - agent.startedAt));
+ 		const usage = agent.tokens?.total;
+-		const details = [agent.model && displayValue(agent.model), elapsed, usage ? `${usage.toLocaleString()} tok` : ""].filter(Boolean);
++		const details = [elapsed, agent.toolUses ? `${agent.toolUses} tools` : "",
++			usage ? `${usage.toLocaleString()} tok` : "",
++			agent.cost && agent.cost > 0 ? `$${agent.cost.toFixed(4)}` : ""].filter(Boolean);
++		if (agent.model) rows.push(...wrapTextWithAnsi(theme.fg("muted", displayValue(agent.model)), width).slice(0, 2));
+ 		if (details.length) rows.push(...wrapTextWithAnsi(theme.fg("muted", details.join(" · ")), width).slice(0, 2));
+ 		rows.push("");
+ 	}
+@@ -488,9 +495,9 @@
+ function workspacePanels() {
+ 	const latestTool = toolsBy.get(toolOrder.at(-1) ?? "");
+ 	return {
+-		thinking: thinkingOn && (thinking.streaming || workspaceMode === "review" && thinking.countLines() > 0),
+-		tools: toolsOn && (liveToolId !== null || latestTool?.isError || toolOrder.some(id => toolsBy.get(id)?.active)
+-			|| workspaceMode === "review" && toolOrder.length > 0),
++		thinking: (thinkingOn || workspacePins.has("thinking") && panelsActive()) && (thinking.streaming || workspacePins.has("thinking")),
++		tools: (toolsOn || workspacePins.has("tools") && panelsActive()) && (liveToolId !== null || workspacePins.has("tools")
++			|| latestTool?.isError || toolOrder.some(id => toolsBy.get(id)?.active)),
+ 		files: filesOn && (files.size > 0 || Boolean(editDiff.diff)),
+ 	};
+ }
+@@ -944,6 +951,7 @@
+ 	id: string;
+ 	name: string;
+ 	args: string;
++	summary?: string;
+ 	output: string;
+ 	active: boolean;
+ 	isError: boolean;
+@@ -1057,6 +1065,13 @@
+ 	}
+ }
+ 
++function summarizeTool(name: string, args: Record<string, unknown> | undefined): string {
++	const keys = name.toLowerCase() === "agent" ? ["description", "subagent_type"]
++		: ["path", "file_path", "pattern", "description", "command", "query", "url", "name"];
++	const value = keys.map(key => args?.[key]).find(value => typeof value === "string" && value.trim());
++	return typeof value === "string" ? capDisplayLine(displayValue(value.slice(0, 500)), 160) : "";
++}
++
+ function setToolOutput(e: ToolEntry, text: string): void {
+ 	// SV-16: cap BEFORE splitting so the split never sees unbounded text.
+ 	const capped = capToolText(text);
+@@ -1086,6 +1101,7 @@
+ 		id,
+ 		name,
+ 		args: argsJson(args),
++		summary: summarizeTool(name, args),
+ 		output: "",
+ 		active: true,
+ 		isError: false,
+@@ -1165,11 +1181,7 @@
+ 	}
+ 	const prefix = `${mark} ${name}${badge}${dur}`;
+ 	const room = textWidth - visibleWidth(prefix) - 1;
+-	const args =
+-		e.args && room >= 8
+-			? th.fg("muted", ` ${truncateInline(e.args, room)}`)
+-			: "";
+-	return prefix + args;
++	return prefix + (e.summary && room >= 4 ? th.fg("muted", `  ${truncateInline(e.summary, room - 1)}`) : "");
+ }
+ 
+ /** Live-output view (bottom-frame [▶] / /split-tools-live): the pinned
+@@ -1210,8 +1222,10 @@
+ 		const e = toolsBy.get(id);
+ 		if (!e) continue;
+ 		out.push(toolHeaderRow(th, e, textWidth));
++		if (zoomedTools && e.args && e.args !== "{}")
++			out.push(th.fg("dim", `  Arguments  ${truncateInline(e.args, textWidth - 13)}`));
+ 		if (!full) {
+-			if (out.length > 1) out.splice(out.length - 1, 0, "");
++			if (e.isError && e.firstLine) out.push(th.fg("error", `  ${truncateInline(e.firstLine, textWidth - 2)}`));
+ 			continue;
+ 		}
+ 		const content = (e.output || "")
+@@ -1959,17 +1973,9 @@
+ 		const entries = recentEntries();
+ 		// Reserve the bottom half for the edit diff (min 2 list rows) when the
+ 		// diff subpanel is shown; otherwise the list owns the whole panel.
+-		const half = Math.max(6, Math.floor(height / 2));
+ 		const hasDiff = showDiff && Boolean(editDiff.diff);
+-		const listRows = hasDiff ? Math.max(4, (workspaceMode === "review" ? Math.floor(height / 3) : half) - 4) : Math.max(1, height - 4);
+-		// SV-06: exact row accounting so the bottom border lands on the last
+-		// allocated row. Fixed chrome is 6 rows (top, title, list separator,
+-		// diff separator, diff title, bottom border) and the list always pads
+-		// to listRows, so the diff section gets exactly what remains. Without
+-		// this a short diff left an unframed hole between the panel and the
+-		// viewport bottom (the old diffRows budget was never padded when a diff
+-		// existed, only when it did not). When the diff subpanel is off the
+-		// chrome is 4 rows (top, title, list separator, bottom border).
++		const listRows = Math.min(Math.max(3, entries.length + 3),
++			Math.max(3, Math.floor(height * (hasDiff ? 0.3 : 0.55))));
+ 		const diffRows = hasDiff ? Math.max(0, height - listRows - 6) : 0;
+ 
+ 		const meta = (e: FileEntry) =>
+@@ -1990,13 +1996,13 @@
+ 				});
+ 				for (const e of run)
+ 					rows.push({
+-						line: row(`   ${meta(e)} ${th.fg("text", path.basename(e.path))}`),
++						line: row(`   ${meta(e)} ${th.fg("text", truncateToWidth(displayValue(path.basename(e.path)), Math.max(4, inner - visibleWidth(meta(e)) - 4), "…"))}`),
+ 						files: 1,
+ 					});
+ 			} else {
+ 				for (const e of run)
+ 					rows.push({
+-						line: row(` ${meta(e)} ${th.fg("text", path.basename(e.path))}`),
++						line: row(` ${meta(e)} ${th.fg("text", truncateToWidth(displayValue(path.basename(e.path)), Math.max(4, inner - visibleWidth(meta(e)) - 4), "…"))}`),
+ 						files: 1,
+ 					});
+ 			}
+@@ -2015,7 +2021,6 @@
+ 		if (entries.length > filesShown)
+ 			body.push(row(` ${th.fg("dim", `… +${entries.length - filesShown} more`)}`));
+ 		body.push(row(` ${th.fg("dim", LEGEND)}`));
+-		while (body.length < listRows) body.push(row(""));
+ 
+ 		// ── edit-diff subpanel (optional: /split-diff) ──
+ 		const diffBody: string[] = [];
+@@ -2050,11 +2055,9 @@
+ 					diffBody.push(
+ 						row(` ${th.fg("dim", `… +${rendered.length - shown.length} more`)}`),
+ 					);
+-				while (diffBody.length < diffRows + 2) diffBody.push(row(""));
+ 			} else {
+ 				if (diffRows > 0)
+ 					diffBody.push(row(` ${th.fg("dim", "No edit yet")}`));
+-				while (diffBody.length < diffRows + 2) diffBody.push(row(""));
+ 			}
+ 		}
+ 
+@@ -2255,8 +2258,8 @@
+ 
+ /** Whether a zoomable panel is currently enabled (and composable). */
+ function panelOn(id: PanelId): boolean {
+-	if (id === "thinking") return thinkingOn;
+-	if (id === "tools") return toolsOn;
++	if (id === "thinking") return thinkingOn || workspacePins.has("thinking");
++	if (id === "tools") return toolsOn || workspacePins.has("tools");
+ 	return filesOn && typeof tuiRef?.setLayoutRoot === "function";
+ }
+ 
+@@ -2488,7 +2491,7 @@
+ 						)
+ 							applyGeometry();
+ 						const cols = tuiRef?.terminal?.columns ?? width;
+-						if (workspaceOrchestration())
++						if (workspaceOrchestration() && cols < 98)
+ 							return workspaceStatus(liveTheme, width);
+ 						return filesOn && cols < MIN_TERM_WIDTH ? widgetLines(liveTheme, width) : [];
+ 					},
+@@ -2612,6 +2615,7 @@
+ 		trimResponse = cfg.trimResponse;
+ 		if (REG.workspaceMode && !pi.getFlag("no-split")) selectWorkspace(REG.workspaceMode);
+ 		workspaceCwd = ctx.cwd;
++		pi.events.emit("workspace:mode", workspaceMode);
+ 		updateWorkspacePolling();
+ 		// SV-14: arm the startup composition BEFORE reconstruct — the widget
+ 		// factory runs synchronously inside it and is the first point where the
+@@ -2839,6 +2843,7 @@
+ 			id,
+ 			name: toolName,
+ 			args: argsJson(input),
++			summary: summarizeTool(toolName, input as Record<string, unknown> | undefined),
+ 			output: "",
+ 			active: false,
+ 			isError: false,
+@@ -2967,13 +2972,14 @@
+ 
+ 	for (const event of ["created", "started", "completed", "failed", "usage"]) {
+ 		pi.events.on(`subagents:${event}`, (value) => {
+-			const incoming = value as Partial<WorkspaceAgent> & { usage?: { input?: number; output?: number; cacheWrite?: number } };
++			const incoming = value as Partial<WorkspaceAgent> & { usage?: { input?: number; output?: number; cacheWrite?: number; cost?: { total?: number } } };
+ 			if (!incoming?.id) return;
+ 			const previous = workspaceAgents.get(incoming.id);
+ 			if (event === "usage") {
+ 				if (!previous) return;
+ 				const usage = incoming.usage;
+ 				previous.model = incoming.model ?? previous.model;
++				if (typeof usage?.cost?.total === "number") previous.cost = (previous.cost ?? 0) + usage.cost.total;
+ 				previous.tokens = { total: (previous.tokens?.total ?? 0) + (usage?.input ?? 0)
+ 					+ (usage?.output ?? 0) + (usage?.cacheWrite ?? 0) };
+ 			} else if (incoming.type && incoming.description && incoming.status && typeof incoming.startedAt === "number") {
+@@ -2981,6 +2987,7 @@
+ 					id: incoming.id, type: incoming.type, status: incoming.status,
+ 					description: incoming.description, startedAt: incoming.startedAt,
+ 					completedAt: incoming.completedAt, model: previous?.model, tokens: incoming.tokens ?? previous?.tokens,
++					toolUses: incoming.toolUses ?? previous?.toolUses, cost: incoming.usage?.cost?.total ?? previous?.cost,
+ 				});
+ 				if (workspaceAgents.size > 64) {
+ 					const finished = [...workspaceAgents.values()].find(a => a.status !== "running" && a.status !== "queued");
+@@ -3011,6 +3018,7 @@
+ 			}
+ 			REG.workspaceMode = selected as WorkspaceMode;
+ 			selectWorkspace(REG.workspaceMode);
++			pi.events.emit("workspace:mode", workspaceMode);
+ 			updateWorkspacePolling();
+ 			reconcileLayout(ctx.ui.theme);
+ 			requestRender();
+@@ -3018,6 +3026,26 @@
+ 		},
+ 	});
+ 
++	pi.registerCommand("workspace-pin", {
++		description: "Toggle a pinned panel: thinking, tools, or off",
++		handler: async (args, ctx) => {
++			if (ctx.mode !== "tui") return;
++			const panel = args.trim().toLowerCase() ||
++				await ctx.ui.select("Pin a workspace panel", ["thinking", "tools", "off"]);
++			if (!panel) return;
++			if (panel === "off") workspacePins.clear();
++			else if (panel === "thinking" || panel === "tools") {
++				if (workspacePins.has(panel)) workspacePins.delete(panel);
++				else workspacePins.add(panel);
++			} else {
++				ctx.ui.notify("Use /workspace-pin thinking, tools, or off", "warning");
++				return;
++			}
++			reconcileLayout(ctx.ui.theme);
++			requestRender();
++		},
++	});
++
+ 	pi.registerCommand("split", {
+ 		description:
+ 			"Toggle all panels: off = bare pi layout, on = saved startup defaults",

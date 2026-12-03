@@ -13,6 +13,10 @@ PATCHES = (
     ("pi-split-view", "1.5.0", "split-view.ts", "split-view-1.5.0.patch"),
     ("@juanbenjumea/pi-dynamic-footer", "0.2.0", "observability.ts", "footer-0.2.0.patch"),
 )
+UPGRADES = {
+    "pi-split-view": ("split-view-refinement.patch", "split-view-orchestration-upgrade.patch"),
+    "@juanbenjumea/pi-dynamic-footer": ("footer-refinement.patch",),
+}
 
 
 def apply_patch(root, spec, check=False):
@@ -26,11 +30,11 @@ def apply_patch(root, spec, check=False):
     options = {"cwd": package, "capture_output": True, "text": True}
     if subprocess.run(command + ["--reverse", "--dry-run"], **options).returncode == 0:
         return None
-    result = subprocess.run(command + ["--dry-run"], **options)
-    if result.returncode and name == "pi-split-view":
-        command[-1] = str(SOURCE / "split-view-orchestration-upgrade.patch")
-        result = subprocess.run(command + ["--dry-run"], **options)
-    if result.returncode:
+    for candidate in (patch, *UPGRADES.get(name, ())):
+        command[-1] = str(SOURCE / candidate)
+        if subprocess.run(command + ["--dry-run"], **options).returncode == 0:
+            break
+    else:
         raise ValueError(f"{name} source does not match the verified patch baseline")
     if check:
         return target

@@ -6,17 +6,24 @@ The selected mode survives `/reload` in the same Pi process.
 
 | Mode | Layout |
 | --- | --- |
-| Focus | Conversation, a compact agent summary, and tool output while tools are active or need attention. |
-| Development | Activity header, live thinking and tools, plus a populated file dock and last-edit diff. |
+| Focus | Conversation with a small Focus and agent strip above the editor. Active tools can still surface as needed. |
+| Development | Activity header, live thinking and compact tool summaries, plus Files and a content-sized last-edit diff. |
 | Orchestration | Agents and registered tasks on the left, conversation in the center, and recorded verification and changes on the right. |
-| Review | Full tool history and a wider file dock with the last-edit diff. |
-| Minimal | Conversation and compact footer. Use the shell outside Pi with the same WezTerm theme. |
+| Review | A wider file and diff dock, with expanded tool detail when active or pinned. |
+| Minimal | Conversation and one status row. |
 
 The file dock collapses below 90 columns. The footer shows Git, provider,
-model, reasoning, context, and token usage. Open `/agents` and `/tasks`
+model, reasoning, context, and token usage. The second row includes available
+quota and Lens issue counts. Open `/workspace-status` for model limits,
+quota windows and extension details. Open `/agents` and `/tasks`
 for more detail, `/pi-v2-context` and `/pi-v2-route` for runtime diagnostics,
 and `/footer settings` to customize the footer.
 Use `/blackhole-memory` for memory pipeline gauges and token counters.
+
+Use `/workspace-pin thinking` or `/workspace-pin tools` to toggle pinning.
+`/workspace-pin off` clears both. Pins are session-local and stay hidden in
+Minimal. Use the tool panel's expand button or `/split-tools-view` for
+details, and `/lens-widget-toggle` for the Lens file diagnostics.
 
 Orchestration shows both columns at 128 characters and wider. Below that the
 Evidence pane folds away. Below 98 columns the agent pane also folds away and
@@ -35,6 +42,8 @@ process to load the profile.
 
 For an existing Graphite installation, add `--patches-only` to preview or
 apply the extension changes while keeping the current UI preferences.
+Use `--refinement-only` to apply the related presentation preferences too,
+including Lens and Subagents display settings.
 
 To restore the prior configuration, run
 `python3 ~/agent-skills/workspace-ui-v2/install.py --rollback <backup-path>`

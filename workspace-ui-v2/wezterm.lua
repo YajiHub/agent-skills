@@ -99,7 +99,7 @@ config.hide_tab_bar_if_only_one_tab = false
 config.use_fancy_tab_bar = true
 config.tab_bar_at_bottom = false
 config.show_tab_index_in_tab_bar = false
-config.tab_max_width = 24
+config.tab_max_width = 32
 
 -- =====================================================================
 -- 🚀 STARTUP
@@ -256,7 +256,7 @@ wezterm.on('format-tab-title', function(tab, tabs, panes, config, hover, max_wid
   title = wezterm.truncate_right(title, math.max(2, max_width - #index - 5))
 
   local fg_text = tab.is_active and graphite.text or (hover and graphite.text or graphite.muted)
-  local fg_index = tab.is_active and graphite.error or (hover and graphite.accent or graphite.muted)
+  local fg_index = (tab.is_active or hover) and graphite.accent or graphite.muted
   local fg_icon = tab.is_active and icon_color or (hover and icon_color or graphite.muted)
 
   return {
