@@ -24,6 +24,9 @@ Verified on Pi 1.7.0 with 19 workflow skills and 14 agent definitions.
 See the [runtime guide](runtime-v2/README.md) for writer isolation, session
 recovery and the quick-fix benchmark.
 
+[Pi Workspace UI v2](workspace-ui-v2/README.md) covers the Graphite WezTerm
+theme, adaptive Pi layouts, and profile installation and rollback.
+
 ---
 
 ## Repository Structure

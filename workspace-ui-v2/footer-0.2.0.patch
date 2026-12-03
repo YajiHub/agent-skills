@@ -1,0 +1,11 @@
+--- a/observability.ts
++++ b/observability.ts
+@@ -452,7 +452,7 @@
+ 
+     const elapsedMs = Date.now() - state.agentStartTime;
+     state.agentStartTime = null;
+-    if (elapsedMs <= 0) return;
++    if (elapsedMs <= 0 || !state.settings.segments.tps) return;
+ 
+     let input = 0;
+     let output = 0;

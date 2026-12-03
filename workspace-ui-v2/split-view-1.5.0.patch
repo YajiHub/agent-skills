@@ -1,0 +1,233 @@
+--- a/split-view.ts
++++ b/split-view.ts
+@@ -200,6 +200,7 @@
+ const REG_KEY = Symbol.for("pi.explored-files");
+ interface Registry {
+ 	gen: number;
++	workspaceMode?: WorkspaceMode;
+ 	active?: OverlayHandle | null;
+ 	activeGen?: number;
+ 	/** The overlay's component, stored so the extension — the valid lifecycle
+@@ -258,6 +259,52 @@
+ type PanelId = "thinking" | "tools" | "files";
+ let zoomed: PanelId | null = null;
+ 
++const workspaceModes = {
++	focus: { thinking: false, tools: true, files: false, diff: false, height: 6, toolWidth: 35, dockWidth: null, full: false },
++	development: { thinking: true, tools: true, files: true, diff: true, height: 8, toolWidth: 40, dockWidth: null, full: false },
++	orchestration: { thinking: false, tools: true, files: true, diff: false, height: 9, toolWidth: 40, dockWidth: null, full: false },
++	review: { thinking: false, tools: true, files: true, diff: true, height: 10, toolWidth: 50, dockWidth: 48, full: true },
++	minimal: { thinking: false, tools: false, files: false, diff: false, height: 6, toolWidth: 35, dockWidth: null, full: false },
++} as const;
++type WorkspaceMode = keyof typeof workspaceModes;
++let workspaceMode: WorkspaceMode = "development";
++let workspaceMask = "";
++const workspaceAgents = new Set<string>();
++
++function selectWorkspace(mode: WorkspaceMode): void {
++	const preset = workspaceModes[mode];
++	workspaceMode = mode;
++	thinkingOn = preset.thinking;
++	toolsOn = preset.tools;
++	filesOn = preset.files;
++	showDiff = preset.diff;
++	bandHeight = preset.height;
++	toolsWidthPct = preset.toolWidth;
++	filesWidth = preset.dockWidth;
++	toolMode = preset.full ? "full" : "compact";
++	thinkingScope = mode === "review" ? "session" : "turn";
++	trimResponse = false;
++	zoomed = null;
++	liveToolId = null;
++	toolsVersionCounter++;
++}
++
++function workspacePanels() {
++	const latestTool = toolsBy.get(toolOrder.at(-1) ?? "");
++	return {
++		thinking: thinkingOn && (thinking.streaming || workspaceMode === "review" && thinking.countLines() > 0),
++		tools: toolsOn && (liveToolId !== null || latestTool?.isError || toolOrder.some(id => toolsBy.get(id)?.active)
++			|| workspaceMode === "orchestration" && workspaceAgents.size > 0
++			|| workspaceMode === "review" && toolOrder.length > 0),
++		files: filesOn && (files.size > 0 || Boolean(editDiff.diff)),
++	};
++}
++
++function workspaceFingerprint(): string {
++	const visible = workspacePanels();
++	return `${visible.thinking ? 1 : 0}${visible.tools ? 1 : 0}${visible.files ? 1 : 0}`;
++}
++
+ const bandToolsColsFor = (total: number) => bandToolsColsForPct(total, toolsWidthPct);
+ const dockColsFor = (cols: number) => dockColsForManual(cols, filesWidth);
+ 
+@@ -1167,7 +1214,7 @@
+ }
+ 
+ const anyPanelActive = () =>
+-	isLayoutLayerActive("ui") || isLayoutLayerActive("files") || !!REG.active;
++	isLayoutLayerActive("ui") || isLayoutLayerActive("files") || !!REG.active || panelsActive();
+ // SV-01 (revised): /split is a full toggle pair over every panel flag
+ // (thinking/tools/files/trim), so its "on" state is the flag disjunction.
+ // The old bandActive() derived state from the band alone, which made a
+@@ -1218,7 +1265,7 @@
+ 
+ /** Band width available next to the files dock. */
+ function bandBase(cols: number): number {
+-	const dockVisible = filesOn && cols >= MIN_TERM_WIDTH;
++	const dockVisible = workspacePanels().files && cols >= MIN_TERM_WIDTH;
+ 	return cols - (dockVisible ? dockColsFor(cols) : 0);
+ }
+ 
+@@ -1718,7 +1765,8 @@
+ 		// Reserve the bottom half for the edit diff (min 2 list rows) when the
+ 		// diff subpanel is shown; otherwise the list owns the whole panel.
+ 		const half = Math.max(6, Math.floor(height / 2));
+-		const listRows = showDiff ? Math.max(2, half - 4) : Math.max(1, height - 4);
++		const hasDiff = showDiff && Boolean(editDiff.diff);
++		const listRows = hasDiff ? Math.max(4, (workspaceMode === "review" ? Math.floor(height / 3) : half) - 4) : Math.max(1, height - 4);
+ 		// SV-06: exact row accounting so the bottom border lands on the last
+ 		// allocated row. Fixed chrome is 6 rows (top, title, list separator,
+ 		// diff separator, diff title, bottom border) and the list always pads
+@@ -1727,7 +1775,7 @@
+ 		// viewport bottom (the old diffRows budget was never padded when a diff
+ 		// existed, only when it did not). When the diff subpanel is off the
+ 		// chrome is 4 rows (top, title, list separator, bottom border).
+-		const diffRows = showDiff ? Math.max(0, height - listRows - 6) : 0;
++		const diffRows = hasDiff ? Math.max(0, height - listRows - 6) : 0;
+ 
+ 		const meta = (e: FileEntry) =>
+ 			th.fg("muted", `${e.ops}${e.count > 1 ? `×${e.count}` : ""}`);
+@@ -1776,7 +1824,7 @@
+ 
+ 		// ── edit-diff subpanel (optional: /split-diff) ──
+ 		const diffBody: string[] = [];
+-		if (showDiff) {
++		if (hasDiff) {
+ 			diffBody.push(th.fg("border", `├${"─".repeat(inner)}┤`));
+ 			// SV-05: truncate the title by DISPLAY COLUMNS (wide/CJK/emoji paths)
+ 			// and compute the fill from the truncated title's visible width, so the
+@@ -1796,7 +1844,8 @@
+ 			);
+ 
+ 			if (editDiff.diff) {
+-				const rendered = renderDiff(editDiff.diff).split(/\r?\n/);
++				const rendered = renderDiff(editDiff.diff).split(/\r?\n/)
++					.flatMap((line) => wrapTextWithAnsi(line, Math.max(1, inner - 1)));
+ 				// SV-06: cap content one row below the pad target so the "… +N more"
+ 				// marker always fits; the section is then padded to diffRows so the
+ 				// frame closes on the last row.
+@@ -1937,8 +1986,9 @@
+ 
+ function buildBand(theme: Theme, inner: Component): Component {
+ 	const ids: ("thinking" | "tools")[] = [];
+-	if (thinkingOn) ids.push("thinking");
+-	if (toolsOn) ids.push("tools");
++	const visible = workspacePanels();
++	if (visible.thinking) ids.push("thinking");
++	if (visible.tools) ids.push("tools");
+ 	// No enabled sub-panels → no band at all.
+ 	if (ids.length === 0) return inner;
+ 
+@@ -2154,9 +2204,9 @@
+ 		const trimmed = buildTrimInner(theme);
+ 		if (trimmed) root = trimmed;
+ 	}
+-	const wantBand = thinkingOn || toolsOn;
+-	if (wantBand) root = buildBand(theme, root);
+-	if (filesOn && tuiRef && typeof tuiRef.setLayoutRoot === "function")
++	const visible = workspacePanels();
++	if (visible.thinking || visible.tools) root = buildBand(theme, root);
++	if (visible.files && tuiRef && typeof tuiRef.setLayoutRoot === "function")
+ 		root = buildFilesDock(theme, root);
+ 	// Set the real bases (dock width, band height, width split) on the
+ 	// freshly built entries.
+@@ -2168,7 +2218,9 @@
+ function reconcileLayout(theme: Theme): void {
+ 	drag = null;
+ 	if (zoomed && !panelOn(zoomed)) zoomed = null;
+-	const wantAny = thinkingOn || toolsOn || filesOn || trimResponse;
++	const visible = workspacePanels();
++	workspaceMask = workspaceFingerprint();
++	const wantAny = visible.thinking || visible.tools || visible.files || trimResponse || zoomed !== null;
+ 	if (!wantAny || !tuiRef || typeof tuiRef.setLayoutRoot !== "function") {
+ 		if (isLayoutLayerActive("ui")) setLayoutLayer("ui", null);
+ 		return;
+@@ -2216,6 +2268,7 @@
+ 						// recompose with the live theme ONLY on a change — ordinary
+ 						// state changes never rebuild the tree.
+ 						const liveTheme = ctx.ui.theme;
++						if (workspaceFingerprint() !== workspaceMask) reconcileLayout(liveTheme);
+ 						const fp = themeFingerprint(liveTheme);
+ 						if (composedThemeFp === null) composedThemeFp = fp;
+ 						else if (fp !== composedThemeFp) {
+@@ -2234,7 +2287,8 @@
+ 							(tuiRef?.terminal?.columns ?? 120) !== composedTermCols
+ 						)
+ 							applyGeometry();
+-						return widgetLines(liveTheme, width);
++						const cols = tuiRef?.terminal?.columns ?? width;
++						return filesOn && cols < MIN_TERM_WIDTH ? widgetLines(liveTheme, width) : [];
+ 					},
+ 					invalidate: () => {},
+ 				};
+@@ -2350,6 +2404,7 @@
+ 		showDiff = cfg.diff;
+ 		answerDividerMode = cfg.answerDivider;
+ 		trimResponse = cfg.trimResponse;
++		if (REG.workspaceMode && !pi.getFlag("no-split")) selectWorkspace(REG.workspaceMode);
+ 		// SV-14: arm the startup composition BEFORE reconstruct — the widget
+ 		// factory runs synchronously inside it and is the first point where the
+ 		// fullscreen root is available (before the first paint). The deferred
+@@ -2372,7 +2427,6 @@
+ 							startupPending = false;
+ 							reconcileLayout(ctx.ui.theme);
+ 						}
+-						if (cfg.split) ctx.ui.notify("Split view on", "info");
+ 					} else if (cfg.files) {
+ 						// Regular mode uses an overlay; filesOn is already the saved
+ 						// state, so clear it before calling the toggle.
+@@ -2691,6 +2745,43 @@
+ 		return true;
+ 	};
+ 
++	pi.events.on("subagents:started", (event) => {
++		const id = (event as { id?: string })?.id;
++		if (id) {
++			workspaceAgents.add(id);
++			requestRender();
++		}
++	});
++	for (const event of ["subagents:completed", "subagents:failed"]) {
++		pi.events.on(event, (value) => {
++			const id = (value as { id?: string })?.id;
++			if (id && workspaceAgents.delete(id)) requestRender();
++		});
++	}
++	pi.events.on("subagents:disposed", () => workspaceAgents.clear());
++
++	pi.registerCommand("workspace", {
++		description: "Set the workspace layout: focus, development, orchestration, review, minimal",
++		handler: async (args, ctx) => {
++			if (ctx.mode !== "tui" || typeof tuiRef?.setLayoutRoot !== "function") {
++				ctx.ui.notify("/workspace requires fullscreen Pi", "warning");
++				return;
++			}
++			const selected = args.trim().toLowerCase() ||
++				await ctx.ui.select(`Workspace · ${workspaceMode}`, Object.keys(workspaceModes));
++			if (!selected) return;
++			if (!Object.hasOwn(workspaceModes, selected)) {
++				ctx.ui.notify("Choose focus, development, orchestration, review or minimal", "warning");
++				return;
++			}
++			REG.workspaceMode = selected as WorkspaceMode;
++			selectWorkspace(REG.workspaceMode);
++			reconcileLayout(ctx.ui.theme);
++			requestRender();
++			ctx.ui.notify(`Workspace · ${selected}`, "info");
++		},
++	});
++
+ 	pi.registerCommand("split", {
+ 		description:
+ 			"Toggle all panels: off = bare pi layout, on = saved startup defaults",
