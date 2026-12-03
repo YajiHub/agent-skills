@@ -63,6 +63,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--pi", type=Path, default=Path.home() / ".pi/agent")
     cli.add_argument("--wezterm", type=Path, default=Path("/mnt/c/Users/LEGION2/.wezterm.lua"))
+    cli.add_argument("--patches-only", action="store_true", help="Upgrade extension patches without rewriting UI preferences")
     operation = cli.add_mutually_exclusive_group()
     operation.add_argument("--apply", action="store_true")
     operation.add_argument("--rollback", type=Path)
@@ -78,10 +79,10 @@ def main():
             print("Restored", target)
         return
 
-    profile, wezterm = args.pi.resolve(), args.wezterm.resolve(strict=True)
+    profile = args.pi.resolve()
     patch_targets = [target for spec in patches.PATCHES
                      if (target := patches.apply_patch(profile, spec, check=True))]
-    planned = migrate(profile, wezterm)
+    planned = {} if args.patches_only else migrate(profile, args.wezterm.resolve(strict=True))
     planned = {path: data for path, data in planned.items() if not path.exists() or path.read_bytes() != data}
     for path in planned:
         print("Update", path)

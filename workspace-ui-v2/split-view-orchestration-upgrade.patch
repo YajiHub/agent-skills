@@ -1,0 +1,386 @@
+--- a/split-view.ts
++++ b/split-view.ts
+@@ -145,6 +145,7 @@
+ 	thoughtsSinceLastUser,
+ 	type ImageBlock,
+ } from "./helpers.ts";
++import { execFile } from "node:child_process";
+ import { existsSync, statSync } from "node:fs";
+ import { homedir } from "node:os";
+ import * as path from "node:path";
+@@ -262,14 +263,209 @@
+ const workspaceModes = {
+ 	focus: { thinking: false, tools: true, files: false, diff: false, height: 6, toolWidth: 35, dockWidth: null, full: false },
+ 	development: { thinking: true, tools: true, files: true, diff: true, height: 8, toolWidth: 40, dockWidth: null, full: false },
+-	orchestration: { thinking: false, tools: true, files: true, diff: false, height: 9, toolWidth: 40, dockWidth: null, full: false },
++	orchestration: { thinking: false, tools: true, files: false, diff: false, height: 9, toolWidth: 40, dockWidth: null, full: false },
+ 	review: { thinking: false, tools: true, files: true, diff: true, height: 10, toolWidth: 50, dockWidth: 48, full: true },
+ 	minimal: { thinking: false, tools: false, files: false, diff: false, height: 6, toolWidth: 35, dockWidth: null, full: false },
+ } as const;
+ type WorkspaceMode = keyof typeof workspaceModes;
+ let workspaceMode: WorkspaceMode = "development";
+ let workspaceMask = "";
+-const workspaceAgents = new Set<string>();
++interface WorkspaceAgent {
++	id: string;
++	type: string;
++	description: string;
++	status: string;
++	startedAt: number;
++	completedAt?: number;
++	model?: string;
++	tokens?: { total: number };
++}
++interface WorkspaceProject {
++	changeCount?: number;
++	additions?: number;
++	deletions?: number;
++	changes: [string, string][];
++	tasks: { id: string; owner: string; status: string; dispatched: number; model?: string; provider?: string; paths: string }[];
++	taskError?: boolean;
++	checks: [string, string, string][];
++	checkCount?: number;
++	outcome?: string;
++}
++const workspaceAgents = new Map<string, WorkspaceAgent>();
++let workspaceProject: WorkspaceProject | undefined;
++let workspaceCwd = "";
++let workspacePolling: ReturnType<typeof setInterval> | undefined;
++let workspaceReading = false;
++let workspaceBusy = false;
++const workspaceSnapshot = path.join(homedir(), "agent-skills/workspace-ui-v2/project-snapshot.py");
++const workspaceAgentActive = () => [...workspaceAgents.values()].filter(a => a.status === "running");
++const workspaceAgentWaiting = () => [...workspaceAgents.values()].filter(a => a.status === "queued");
++const workspaceAgentFinished = () => workspaceAgents.size - workspaceAgentActive().length - workspaceAgentWaiting().length;
++const workspaceOrchestration = () => workspaceMode === "orchestration" && panelsActive();
++const workspaceDevelopment = () => workspaceMode === "development" && panelsActive();
++const displayValue = (value: string) => value.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
++
++function refreshWorkspaceProject(): void {
++	if (workspaceReading || !workspaceCwd || !(workspaceDevelopment() || workspaceOrchestration())) return;
++	workspaceReading = true;
++	const cwd = workspaceCwd;
++	execFile("python3", ["-B", workspaceSnapshot, cwd], { timeout: 4000, maxBuffer: 256 * 1024 },
++		(error, stdout) => {
++			workspaceReading = false;
++			if (REG.gen !== MY_GEN || workspaceCwd !== cwd) return;
++			try {
++				workspaceProject = error ? undefined : JSON.parse(stdout);
++			} catch {
++				workspaceProject = undefined;
++			}
++			requestRender();
++		});
++}
++
++function updateWorkspacePolling(): void {
++	if (workspacePolling) clearInterval(workspacePolling);
++	workspacePolling = undefined;
++	if (!(workspaceDevelopment() || workspaceOrchestration())) return;
++	refreshWorkspaceProject();
++	if (!workspaceOrchestration()) return;
++	let ticks = 0;
++	workspacePolling = setInterval(() => {
++		if (++ticks % 4 === 0) refreshWorkspaceProject();
++		if (workspaceOrchestration() && workspaceAgentActive().length) requestRender();
++	}, 1000);
++	workspacePolling.unref?.();
++}
++
++function workspaceStatus(theme: Theme, width: number): string[] {
++	const active = workspaceAgentActive();
++	const waiting = workspaceAgentWaiting();
++	const finished = workspaceAgentFinished();
++	const parts = [
++		active.length ? theme.fg("accent", `${active.length} running`) : "",
++		waiting.length ? theme.fg("warning", `${waiting.length} waiting`) : "",
++		finished ? `${finished} finished` : "",
++	].filter(Boolean);
++	if (workspaceOrchestration()) {
++		if (active[0]) parts.push(`Active · ${displayValue(active[0].type)}`);
++		if (waiting[0]) parts.push(`Next · ${displayValue(waiting[0].type)}`);
++	}
++	if (!parts.length && !workspaceOrchestration()) return [];
++	return [truncateToWidth(theme.fg("muted", "Agents · ") + (parts.join("  |  ") || "Idle"), width)];
++}
++
++function workspaceActivity(theme: Theme): Component {
++	return {
++		render(width) {
++			const entries = toolOrder.map(id => toolsBy.get(id)).filter(e => e !== undefined);
++			const active = entries.filter(e => e.active);
++			const last = entries.at(-1);
++			const activity = active.map(e => displayValue(e.name)).join(", ")
++				|| (workspaceBusy ? "Working" : last ? `Last · ${displayValue(last.name)}` : "Ready");
++			const changes = workspaceProject?.changeCount;
++			const details = [
++				theme.fg("accent", "Activity") + `  ${activity}`,
++				changes === undefined ? "" : `${changes} changed`,
++				last?.isError ? theme.fg("error", "Tool error") : "",
++			].filter(Boolean);
++			return [truncateToWidth(details.join(theme.fg("border", "  │  ")), width)];
++		},
++		invalidate() {},
++	};
++}
++
++function workspaceColumn(theme: Theme, title: string, lines: (width: number) => string[], more: string): Component {
++	return {
++		render(width) {
++			const height = tuiRef?.terminal?.rows ?? 30;
++			const bodyWidth = Math.max(1, width - 4);
++			const titleRow = ` ${title} `;
++			const edge = theme.fg("border", "│");
++			const top = theme.fg("border", "╭─") + theme.fg("accent", titleRow)
++				+ theme.fg("border", "─".repeat(Math.max(0, width - titleRow.length - 3)) + "╮");
++			const row = (line: string) => {
++				const clipped = truncateToWidth(line, bodyWidth);
++				return edge + " " + clipped + " ".repeat(bodyWidth - visibleWidth(clipped)) + " " + edge;
++			};
++			const output = lines(bodyWidth);
++			const max = Math.max(1, height - 2);
++			const body = output.length > max ? [...output.slice(0, max - 1), theme.fg("muted", more)] : output;
++			return [top, ...body.map(row), ...Array.from({length: max - body.length}, () => row("")),
++				theme.fg("border", "╰" + "─".repeat(Math.max(0, width - 2)) + "╯")];
++		},
++		invalidate() {},
++	};
++}
++
++function workspaceAgentLines(theme: Theme, width: number): string[] {
++	const rows: string[] = [];
++	const color = (status: string) => status === "running" ? "accent"
++		: status === "queued" ? "warning" : status === "completed" ? "success"
++		: status === "error" ? "error" : "muted";
++	const agents = [...workspaceAgentActive(), ...workspaceAgentWaiting(),
++		...[...workspaceAgents.values()].reverse().filter(a => a.status !== "running" && a.status !== "queued")];
++	for (const agent of agents.slice(0, Math.max(2, Math.floor(((tuiRef?.terminal?.rows ?? 30) - 8) / 5)))) {
++		rows.push(theme.fg(color(agent.status), agent.status === "queued" ? "waiting" : displayValue(agent.status))
++			+ "  " + displayValue(agent.type));
++		rows.push(...wrapTextWithAnsi(theme.fg("text", displayValue(agent.description)), width).slice(0, 2));
++		const elapsed = agent.status === "queued" ? "" :
++			formatDuration(Math.max(0, (agent.completedAt ?? Date.now()) - agent.startedAt));
++		const usage = agent.tokens?.total;
++		const details = [agent.model && displayValue(agent.model), elapsed, usage ? `${usage.toLocaleString()} tok` : ""].filter(Boolean);
++		if (details.length) rows.push(...wrapTextWithAnsi(theme.fg("muted", details.join(" · ")), width).slice(0, 2));
++		rows.push("");
++	}
++	if (!agents.length) rows.push(theme.fg("muted", "No agents in this session"), "");
++	rows.push(theme.fg("accent", "Task plan"));
++	for (const task of workspaceProject?.tasks ?? []) {
++		const status = task.status === "running" ? (task.dispatched ? "running" : "reserved") : displayValue(task.status);
++		rows.push(`${displayValue(task.id)} · ${status}`);
++		const model = [task.provider, task.model].filter(Boolean).join("/");
++		rows.push(...wrapTextWithAnsi(theme.fg("muted", displayValue([task.owner, model].filter(Boolean).join(" · "))), width).slice(0, 2));
++		try {
++			const paths = JSON.parse(task.paths) as string[];
++			if (paths.length) rows.push(theme.fg("muted", displayValue(paths[0]) + (paths.length > 1 ? ` +${paths.length - 1}` : "")));
++		} catch {
++			// A legacy registry row can omit a usable reservation list.
++		}
++	}
++	if (!workspaceProject?.tasks.length)
++		rows.push(theme.fg("muted", workspaceProject?.taskError ? "Registry unavailable" : "No task reservations"));
++	return rows;
++}
++
++function workspaceEvidenceLines(theme: Theme): string[] {
++	const snapshot = workspaceProject;
++	const rows = [theme.fg("accent", "Changes")];
++	if (snapshot?.changeCount !== undefined) {
++		rows.push(theme.fg("muted", `${snapshot.changeCount} changed paths`));
++		if (snapshot.additions || snapshot.deletions) rows.push(
++			theme.fg("success", `+${snapshot.additions ?? 0}`) + " " + theme.fg("error", `−${snapshot.deletions ?? 0}`) + " tracked lines",
++		);
++		for (const [code, name] of snapshot.changes.slice(0, 5))
++			rows.push(`${displayValue(code)}  ${displayValue(name)}`);
++	}
++	rows.push("", theme.fg("accent", "Outcome"));
++	rows.push(theme.fg("muted", snapshot?.outcome ?? "No QA evidence recorded"));
++	rows.push("", theme.fg("accent", "Verification"));
++	for (const [id, level, state] of snapshot?.checks ?? []) {
++		const style = state === "PASS" ? "success" : state === "FAIL" ? "error" : "warning";
++		rows.push(theme.fg(style, displayValue(state)) + `  ${displayValue(id)} · ${displayValue(level)}`);
++	}
++	return rows;
++}
++
++function buildOrchestration(theme: Theme, inner: Component): Component {
++	const center = new MeasurementSafeVStack([
++		{ component: inner, basis: 0, grow: 1, shrink: 1, minSize: 1 },
++	]);
++	return new HStack([
++		{ component: workspaceColumn(theme, "Agents & Tasks", width => workspaceAgentLines(theme, width), "… more in /agents or /tasks"),
++			basis: 32, grow: 0, shrink: 0, minSize: 32, visible: v => v.width >= 98 },
++		{ component: center, basis: 0, grow: 1, shrink: 1, minSize: 1 },
++		{ component: workspaceColumn(theme, "Evidence", () => workspaceEvidenceLines(theme), "… more in the QA matrix"),
++			basis: 34, grow: 0, shrink: 0, minSize: 34, visible: v => v.width >= 128 },
++	]);
++}
+ 
+ function selectWorkspace(mode: WorkspaceMode): void {
+ 	const preset = workspaceModes[mode];
+@@ -294,7 +490,6 @@
+ 	return {
+ 		thinking: thinkingOn && (thinking.streaming || workspaceMode === "review" && thinking.countLines() > 0),
+ 		tools: toolsOn && (liveToolId !== null || latestTool?.isError || toolOrder.some(id => toolsBy.get(id)?.active)
+-			|| workspaceMode === "orchestration" && workspaceAgents.size > 0
+ 			|| workspaceMode === "review" && toolOrder.length > 0),
+ 		files: filesOn && (files.size > 0 || Boolean(editDiff.diff)),
+ 	};
+@@ -2206,8 +2401,13 @@
+ 	}
+ 	const visible = workspacePanels();
+ 	if (visible.thinking || visible.tools) root = buildBand(theme, root);
++	if (workspaceOrchestration()) root = buildOrchestration(theme, root);
+ 	if (visible.files && tuiRef && typeof tuiRef.setLayoutRoot === "function")
+ 		root = buildFilesDock(theme, root);
++	if (workspaceDevelopment()) root = new MeasurementSafeVStack([
++		{ component: workspaceActivity(theme), basis: 1, grow: 0, shrink: 0 },
++		{ component: root, basis: 0, grow: 1, shrink: 1, minSize: 1 },
++	]);
+ 	// Set the real bases (dock width, band height, width split) on the
+ 	// freshly built entries.
+ 	applyGeometry();
+@@ -2220,7 +2420,7 @@
+ 	if (zoomed && !panelOn(zoomed)) zoomed = null;
+ 	const visible = workspacePanels();
+ 	workspaceMask = workspaceFingerprint();
+-	const wantAny = visible.thinking || visible.tools || visible.files || trimResponse || zoomed !== null;
++	const wantAny = workspaceDevelopment() || workspaceOrchestration() || visible.thinking || visible.tools || visible.files || trimResponse || zoomed !== null;
+ 	if (!wantAny || !tuiRef || typeof tuiRef.setLayoutRoot !== "function") {
+ 		if (isLayoutLayerActive("ui")) setLayoutLayer("ui", null);
+ 		return;
+@@ -2288,6 +2488,8 @@
+ 						)
+ 							applyGeometry();
+ 						const cols = tuiRef?.terminal?.columns ?? width;
++						if (workspaceOrchestration())
++							return workspaceStatus(liveTheme, width);
+ 						return filesOn && cols < MIN_TERM_WIDTH ? widgetLines(liveTheme, width) : [];
+ 					},
+ 					invalidate: () => {},
+@@ -2295,6 +2497,10 @@
+ 			},
+ 			{ placement: "belowEditor" },
+ 		);
++		ctx.ui.setWidget("workspace-focus", () => ({
++			render: width => workspaceMode === "focus" && panelsActive() ? workspaceStatus(ctx.ui.theme, width) : [],
++			invalidate() {},
++		}), { placement: "aboveEditor" });
+ 	};
+ 
+ 	/** Rebuild all buffers from the current branch (start / reload / tree). */
+@@ -2405,6 +2611,8 @@
+ 		answerDividerMode = cfg.answerDivider;
+ 		trimResponse = cfg.trimResponse;
+ 		if (REG.workspaceMode && !pi.getFlag("no-split")) selectWorkspace(REG.workspaceMode);
++		workspaceCwd = ctx.cwd;
++		updateWorkspacePolling();
+ 		// SV-14: arm the startup composition BEFORE reconstruct — the widget
+ 		// factory runs synchronously inside it and is the first point where the
+ 		// fullscreen root is available (before the first paint). The deferred
+@@ -2443,6 +2651,15 @@
+ 		if (ctx.mode === "tui") reconstruct(ctx);
+ 	});
+ 
++	for (const event of ["agent_start", "agent_end"] as const) {
++		pi.on(event, (_event, ctx) => {
++			if (ctx.mode !== "tui") return;
++			workspaceBusy = event === "agent_start";
++			if (!workspaceBusy) refreshWorkspaceProject();
++			requestRender();
++		});
++	}
++
+ 	// Thinking stream.
+ 	pi.on("message_update", (event, ctx) => {
+ 		if (ctx.mode !== "tui") return;
+@@ -2639,6 +2856,8 @@
+ 	pi.on("session_shutdown", (_e, ctx) => {
+ 		if (ctx.mode !== "tui") return;
+ 		stopToolTicker();
++		if (workspacePolling) clearInterval(workspacePolling);
++		workspaceCwd = "";
+ 		drag = null;
+ 		if (startupTimer) {
+ 			clearTimeout(startupTimer);
+@@ -2662,6 +2881,7 @@
+ 		REG.activeGen = undefined;
+ 		if (isLayoutLayerActive("ui")) setLayoutLayer("ui", null);
+ 		ctx.ui.setWidget(WIDGET_KEY, undefined);
++		ctx.ui.setWidget("workspace-focus", undefined);
+ 		widgetSet = false;
+ 	});
+ 
+@@ -2745,20 +2965,35 @@
+ 		return true;
+ 	};
+ 
+-	pi.events.on("subagents:started", (event) => {
+-		const id = (event as { id?: string })?.id;
+-		if (id) {
+-			workspaceAgents.add(id);
++	for (const event of ["created", "started", "completed", "failed", "usage"]) {
++		pi.events.on(`subagents:${event}`, (value) => {
++			const incoming = value as Partial<WorkspaceAgent> & { usage?: { input?: number; output?: number; cacheWrite?: number } };
++			if (!incoming?.id) return;
++			const previous = workspaceAgents.get(incoming.id);
++			if (event === "usage") {
++				if (!previous) return;
++				const usage = incoming.usage;
++				previous.model = incoming.model ?? previous.model;
++				previous.tokens = { total: (previous.tokens?.total ?? 0) + (usage?.input ?? 0)
++					+ (usage?.output ?? 0) + (usage?.cacheWrite ?? 0) };
++			} else if (incoming.type && incoming.description && incoming.status && typeof incoming.startedAt === "number") {
++				workspaceAgents.set(incoming.id, {
++					id: incoming.id, type: incoming.type, status: incoming.status,
++					description: incoming.description, startedAt: incoming.startedAt,
++					completedAt: incoming.completedAt, model: previous?.model, tokens: incoming.tokens ?? previous?.tokens,
++				});
++				if (workspaceAgents.size > 64) {
++					const finished = [...workspaceAgents.values()].find(a => a.status !== "running" && a.status !== "queued");
++					if (finished) workspaceAgents.delete(finished.id);
++				}
++			}
+ 			requestRender();
+-		}
+-	});
+-	for (const event of ["subagents:completed", "subagents:failed"]) {
+-		pi.events.on(event, (value) => {
+-			const id = (value as { id?: string })?.id;
+-			if (id && workspaceAgents.delete(id)) requestRender();
+ 		});
+ 	}
+-	pi.events.on("subagents:disposed", () => workspaceAgents.clear());
++	pi.events.on("subagents:disposed", () => {
++		workspaceAgents.clear();
++		requestRender();
++	});
+ 
+ 	pi.registerCommand("workspace", {
+ 		description: "Set the workspace layout: focus, development, orchestration, review, minimal",
+@@ -2776,6 +3011,7 @@
+ 			}
+ 			REG.workspaceMode = selected as WorkspaceMode;
+ 			selectWorkspace(REG.workspaceMode);
++			updateWorkspacePolling();
+ 			reconcileLayout(ctx.ui.theme);
+ 			requestRender();
+ 			ctx.ui.notify(`Workspace · ${selected}`, "info");
+@@ -2809,6 +3045,7 @@
+ 				trimResponse = false;
+ 				zoomed = null;
+ 				reconcileLayout(ctx.ui.theme);
++				updateWorkspacePolling();
+ 				ctx.ui.notify("Split view off (all panels) · /split-save saves defaults", "info");
+ 			} else {
+ 				const cfg = normalizeConfig(loadUiPanelsConfig());
+@@ -2824,6 +3061,7 @@
+ 					trimResponse = cfg.trimResponse;
+ 				}
+ 				reconcileLayout(ctx.ui.theme);
++				updateWorkspacePolling();
+ 				ctx.ui.notify("Split view on (saved layout) · /split-save saves defaults", "info");
+ 			}
+ 		},

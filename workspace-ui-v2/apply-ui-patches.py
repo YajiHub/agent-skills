@@ -27,6 +27,9 @@ def apply_patch(root, spec, check=False):
     if subprocess.run(command + ["--reverse", "--dry-run"], **options).returncode == 0:
         return None
     result = subprocess.run(command + ["--dry-run"], **options)
+    if result.returncode and name == "pi-split-view":
+        command[-1] = str(SOURCE / "split-view-orchestration-upgrade.patch")
+        result = subprocess.run(command + ["--dry-run"], **options)
     if result.returncode:
         raise ValueError(f"{name} source does not match the verified patch baseline")
     if check:
