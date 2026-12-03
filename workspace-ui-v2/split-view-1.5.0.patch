@@ -1,13 +1,5 @@
 --- a/split-view.ts
 +++ b/split-view.ts
-@@ -89,7 +89,6 @@
- 	AssistantMessageComponent,
- 	UserMessageComponent,
- 	getMarkdownTheme,
--	parseSkillBlock,
- 	type ExtensionAPI,
- 	type ExtensionContext,
- 	type Theme,
 @@ -145,6 +144,7 @@
  	thoughtsSinceLastUser,
  	type ImageBlock,
