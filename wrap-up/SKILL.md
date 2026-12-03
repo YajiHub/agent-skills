@@ -8,6 +8,13 @@ disable-model-invocation: true
 
 # Wrap-Up (ICM end of session)
 
+Before any provider switch, compaction or session exit, reconcile the active
+task registry and write the active task IDs, actual provider/model/session,
+revision, pending acceptance evidence, blockers and exact next action into the
+session note. Never mark an unresolved or still-running task accepted.
+Distinguish implemented, unit verified, integration verified, E2E verified,
+visually verified, accepted and blocked. Link evidence instead of copying logs.
+
 One home per fact: status → AGENTS.md (+ active plan/MAP.md) · history → docs/sessions/ ·
 my knowledge gaps → docs/learning/gaps.md · architecture → docs/SYSTEM_ATLAS.md.
 Do the steps in order.

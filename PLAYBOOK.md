@@ -1,5 +1,22 @@
 # Playbook: What To Run, When
 
+## Pi v2 coordination
+
+Use the new `orchestrate` skill before cross-provider handoffs or delegated
+development. Reserve stable task IDs and paths; verify actual dispatch records;
+do not reassign uncertain running sessions. A task is accepted only after its
+required evidence is independently verified.
+
+| Mode | Entry point |
+| --- | --- |
+| Quick fix | Direct request with focused acceptance check |
+| Rapid development | Wayfinder one-page plan, then Execute Phase |
+| Standard | Wayfinder + Execute Phase |
+| Comprehensive QA | qa-workflow |
+| UI/report redesign | design-review, then implementation and visual verification |
+| Release | release-verifier with the integrated acceptance matrix |
+| Defensive review | secure-development |
+
 The README says what each skill is. This file says **which one to type in every situation**.
 
 **Default when unsure:** `/skill:wayfinder what's next?`
@@ -66,15 +83,15 @@ Also create `docs/testing/QA-PROFILE.md` from `templates/QA-PROFILE.md` once, so
 
 You don't need to name models. They're set in each agent file, and typing them risks typos.
 
-**Flow per 🤖 task:** orchestrator writes a brief → `expressive-dev` implements → `hygiene-reviewer` checks the diff and re-runs tests → max 2 fix rounds → orchestrator re-runs tests itself → ticks the plan.
-**End of phase:** you predict one thing QA will find → `qa-tester` tests user flows → Critical/High fixed now, Medium/Low listed for you.
+**Flow per 🤖 task:** orchestrator reserves scope and writes a brief → `expressive-dev` implements → reviewer checks the diff and independently verifies it → orchestrator verifies evidence at the integrated revision and updates the plan. Rapid mode can batch review of related low-risk tasks.
+**End of a user-facing phase:** `qa-tester` tests the agreed flows → Critical/High fixed now, Medium/Low listed for you.
 **🧑/🤝 tasks** are never sent to subagents. The orchestrator handles them with you.
 
 **Edge cases:**
 - Dev reports `BLOCKED`, or review fails twice → the orchestrator stops and shows both reports. Usually the plan is unclear, so go to scenario 8.
 - QA reports `BLOCKED` (app not running) → start the servers yourself, or fill in QA-PROFILE.md, then ask: "re-run qa-tester".
-- Two tasks touch the same file → they run one after another, not in parallel. That's intended.
-- Small phase → the orchestrator suggests doing it inline. Accept, because subagents cost more on small work.
+- Parallel writers need separate verified worktrees and disjoint reservations, including tests and generated files.
+- Small phase → execute inline by default. Use subagents when requested.
 
 ### 7. Coding it myself
 `/skill:pair-navigator coach me through Phase X` (whole phase) or a single 🧑 task inside execute-phase.

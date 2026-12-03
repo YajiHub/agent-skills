@@ -1,2 +1,8 @@
 *:Zone.Identifier
-*:Zone.Identifier
+/.pi/tasks/
+/.pi-lens-probe-home/
+/.pi-project/
+
+# Local snapshots created while updating skills and extensions.
+*.md.before-*
+*.ts.before-*

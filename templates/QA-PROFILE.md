@@ -21,5 +21,14 @@ Copy to `docs/testing/QA-PROFILE.md` in each project and fill it in. qa-tester r
 - <e.g. stock deducts FIFO by batch; cannot go negative>
 - <e.g. collectible balance = sum(charges) − sum(payments)>
 
+## Role and journey inventory
+
+| Case ID | Role | Journey / feature | Expected observable state | Required evidence |
+| --- | --- | --- | --- | --- |
+| <QA-001> | <role> | <start to end, including persistence> | <expected result> | <unit / integration / E2E / visual> |
+
+Record browser/device and viewport, disposable data setup, report/export formats,
+known exclusions, and safe cleanup method. Store no passwords or tokens here.
+
 ## Out of bounds
 - <things QA must never do, e.g. call the real payment provider>

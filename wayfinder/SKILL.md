@@ -9,6 +9,19 @@ disable-model-invocation: true
 
 # Wayfinder
 
+## Required planning additions
+
+For each task assign a stable ID, owner, allowed paths, dependencies, observable
+acceptance criteria, and required evidence levels. Map affected roles and
+end-to-end business journeys, including negative and empty states. Include
+defensive requirements for authorization, validation, privacy and safe data
+handling where applicable. For UI changes specify visual acceptance targets;
+for reports specify data semantics, filters and export parity.
+Quick/rapid mode may use a one-page plan with these fields instead of a full
+decision map. Do not infer that "urgent" allows skipping required verification.
+Store progress in the active plan and link the runtime task registry described
+in the sibling orchestrate skill; do not duplicate canonical facts.
+
 Wayfinder separates **finding the way** from **building the thing**. You do not write production implementation code, run migrations, or mutate external state during Wayfinder. You inspect the codebase, surface hidden trade-offs, resolve decisions one at a time, and leave behind a clear route.
 
 ## 0. Status Check ("What's next?")

@@ -5,9 +5,24 @@ Personal engineering skill library for **Pi** (`@mariozechner/pi-coding-agent`) 
 Built around three core principles:
 1. **Interpretable Context Methodology (ICM — "One Home Per Fact"):** Stop the AI from re-reading the entire repository from scratch every session. Every repo uses a root `AGENTS.md` routing table, an architecture index (`docs/SYSTEM_ATLAS.md`), a decision map (`planning/`), dated session notes (`docs/sessions/`), and a running knowledge-gap log (`docs/learning/gaps.md`).
 2. **Anti-Vibe-Coding & Code Ownership:** Never commit code you cannot explain, debug, or defend. Every plan tags each task with who writes it (🧑 me / 🤝 together / 🤖 agent), and the share of 🧑 tasks should grow over time. Pair execution with end-to-end tracing (`codebase-xray`), hands-on coaching (`pair-navigator`), and diff defense quizzes (`wrap-up`, `rubber-duck-grill`).
-3. **Zero-Dependency Skills:** Every custom skill here works on its own. No skill calls another skill that might not be installed. Plans scale from 1-session features (Compact Mode) to multi-session epics (Map Mode / Fog of War) via `wayfinder`.
+3. **Load Only the Work Needed:** Start with one fitting skill. Pi v2 uses
+   the coordination, verification and review skills when the task requires
+   them. Plans scale from single-session Compact Mode to multi-session Map
+   Mode via `wayfinder`.
 
 See [PLAYBOOK.md](PLAYBOOK.md) for what to run in each situation. Subagent definitions live in [`agents/`](agents/).
+
+## Pi v2
+
+Use the [quickstart](PI-V2-QUICKSTART.md) to link the workflow into Pi and
+onboard a Git project. Small fixes run inline. Delegated work uses scoped
+specialists, a shared task registry and an opt-in dispatch guard.
+[Quality v2](quality-v2/README.md) covers role-based QA and release evidence,
+and [Secure Development](secure-development/SKILL.md) covers defensive review.
+
+Verified on Pi 1.7.0 with 19 workflow skills and 14 agent definitions.
+See the [runtime guide](runtime-v2/README.md) for writer isolation, session
+recovery and the quick-fix benchmark.
 
 ---
 
@@ -171,6 +186,10 @@ Every project using these skills keeps five non-overlapping homes for knowledge:
 ---
 
 ## Installation & Symlink Setup
+
+Use the [Pi v2 quickstart](PI-V2-QUICKSTART.md) to install all documented
+workflow links, audit the Pi profile and onboard a project. The manual
+options below cover selective installs.
 
 ### Method 1: Local Clone + Flat Symlinks into Pi (Recommended)
 

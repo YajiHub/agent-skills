@@ -1,0 +1,13 @@
+{
+  "revision": "REPLACE_WITH_INTEGRATED_COMMIT",
+  "cases": [
+    {
+      "id": "QA-001",
+      "role": "REPLACE_WITH_ROLE",
+      "journey": "Start-to-finish user journey",
+      "expected": "Observable outcome, including persisted state if applicable",
+      "required": ["integration", "e2e", "visual"],
+      "evidence": {}
+    }
+  ]
+}
