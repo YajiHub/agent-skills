@@ -1,6 +1,14 @@
 --- a/split-view.ts
 +++ b/split-view.ts
-@@ -145,6 +145,7 @@
+@@ -89,7 +89,6 @@
+ 	AssistantMessageComponent,
+ 	UserMessageComponent,
+ 	getMarkdownTheme,
+-	parseSkillBlock,
+ 	type ExtensionAPI,
+ 	type ExtensionContext,
+ 	type Theme,
+@@ -145,6 +144,7 @@
  	thoughtsSinceLastUser,
  	type ImageBlock,
  } from "./helpers.ts";
@@ -8,15 +16,16 @@
  import { existsSync, statSync } from "node:fs";
  import { homedir } from "node:os";
  import * as path from "node:path";
-@@ -201,6 +202,7 @@
+@@ -201,6 +201,8 @@
  interface Registry {
  	gen: number;
  	workspaceMode?: WorkspaceMode;
-+	workspacePins?: Set<"thinking" | "tools">;
++	transcriptMode?: "clean" | "detailed";
++	workspacePins?: Set<"thinking" | "tools" | "orchestration">;
  	active?: OverlayHandle | null;
  	activeGen?: number;
  	/** The overlay's component, stored so the extension — the valid lifecycle
-@@ -260,16 +262,217 @@
+@@ -260,16 +262,222 @@
  let zoomed: PanelId | null = null;
  
  const workspaceModes = {
@@ -32,7 +41,8 @@
  let workspaceMode: WorkspaceMode = "development";
  let workspaceMask = "";
 -const workspaceAgents = new Set<string>();
-+const workspacePins = REG.workspacePins ??= new Set<"thinking" | "tools">();
++const workspacePins = REG.workspacePins ??= new Set<"thinking" | "tools" | "orchestration">();
++let transcriptMode = REG.transcriptMode ?? "clean";
 +interface WorkspaceAgent {
 +	id: string;
 +	type: string;
@@ -68,6 +78,10 @@
 +const workspaceAgentFinished = () => workspaceAgents.size - workspaceAgentActive().length - workspaceAgentWaiting().length;
 +const workspaceOrchestration = () => workspaceMode === "orchestration" && panelsActive();
 +const workspaceDevelopment = () => workspaceMode === "development" && panelsActive();
++const showOrchestrationAgents = () => workspacePins.has("orchestration")
++	|| workspaceAgents.size > 0 || !!workspaceProject?.tasks.length;
++const showOrchestrationEvidence = () => workspacePins.has("orchestration")
++	|| !!workspaceProject?.changeCount || !!workspaceProject?.outcome || !!workspaceProject?.checks.length;
 +const displayValue = (value: string) => value.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
 +
 +function refreshWorkspaceProject(): void {
@@ -228,16 +242,25 @@
 +	]);
 +	return new HStack([
 +		{ component: workspaceColumn(theme, "Agents & Tasks", width => workspaceAgentLines(theme, width), "… more in /agents or /tasks"),
-+			basis: 32, grow: 0, shrink: 0, minSize: 32, visible: v => v.width >= 98 },
++			basis: 32, grow: 0, shrink: 0, minSize: 32, visible: v => v.width >= 98 && showOrchestrationAgents() },
 +		{ component: center, basis: 0, grow: 1, shrink: 1, minSize: 1 },
 +		{ component: workspaceColumn(theme, "Evidence", () => workspaceEvidenceLines(theme), "… more in the QA matrix"),
-+			basis: 34, grow: 0, shrink: 0, minSize: 34, visible: v => v.width >= 128 },
++			basis: 34, grow: 0, shrink: 0, minSize: 34, visible: v => v.width >= 128 && showOrchestrationEvidence() },
 +	]);
 +}
  
  function selectWorkspace(mode: WorkspaceMode): void {
  	const preset = workspaceModes[mode];
-@@ -292,10 +495,9 @@
+@@ -282,7 +490,7 @@
+ 	toolsWidthPct = preset.toolWidth;
+ 	filesWidth = preset.dockWidth;
+ 	toolMode = preset.full ? "full" : "compact";
+-	thinkingScope = mode === "review" ? "session" : "turn";
++	thinkingScope = "turn";
+ 	trimResponse = false;
+ 	zoomed = null;
+ 	liveToolId = null;
+@@ -292,17 +500,16 @@
  function workspacePanels() {
  	const latestTool = toolsBy.get(toolOrder.at(-1) ?? "");
  	return {
@@ -251,7 +274,266 @@
  		files: filesOn && (files.size > 0 || Boolean(editDiff.diff)),
  	};
  }
-@@ -749,6 +951,7 @@
+ 
+ function workspaceFingerprint(): string {
+ 	const visible = workspacePanels();
+-	return `${visible.thinking ? 1 : 0}${visible.tools ? 1 : 0}${visible.files ? 1 : 0}`;
++	return `${visible.thinking ? 1 : 0}${visible.tools ? 1 : 0}${visible.files ? 1 : 0}:${+showOrchestrationAgents()}:${+showOrchestrationEvidence()}`;
+ }
+ 
+ const bandToolsColsFor = (total: number) => bandToolsColsForPct(total, toolsWidthPct);
+@@ -492,7 +699,8 @@
+ };
+ 
+ function thinkingLines(theme: Theme, width: number): string[] {
+-	const out: string[] = [];
++	const out: string[] = [theme.fg(thinking.streaming ? "accent" : "muted",
++		thinking.streaming ? "Active · current turn" : thinking.countLines() ? (thinkingScope === "session" ? "Completed · session history" : "Completed · latest turn") : "Idle · no reasoning in this turn")];
+ 	const sep = theme.fg("dim", "─".repeat(Math.max(8, Math.min(60, width - 3))));
+ 	for (const b of thinking.blocks) {
+ 		if (out.length) out.push("");
+@@ -507,240 +715,6 @@
+ 	return out;
+ }
+ 
+-// ─── response doc (panel C trim mode) ───────────────────────────────
+-
+-/**
+- * Panel C's document: user + assistant messages only, rendered with pi's own
+- * transcript components. Built from the branch (session start / tree) and
+- * streamed live (message_start/update/end). Assistant content is filtered to
+- * drop thinking blocks (panel A owns those) — tool calls never render here
+- * (panel B owns those), so an assistant message with no text is skipped.
+- */
+-const responseDoc = new Container();
+-let streamingResponseComponent: AssistantMessageComponent | null = null;
+-
+-/** Live theme proxy captured from ctx.ui.theme / the widget factory; it
+- * resolves the current global theme on every access, so answer dividers never
+- * go stale after a theme change (the doc is rebuilt on change anyway). */
+-let docTheme: Theme | null = null;
+-
+-/** One dim rule separating consecutive assistant messages in the response-only
+- *  doc. Dashed (and dim) so it reads fainter than the panel borders. */
+-class AnswerDivider implements Component {
+-	render(width: number): string[] {
+-		const rule = "┄".repeat(Math.max(0, width));
+-		return [docTheme ? docTheme.fg("dim", rule) : rule];
+-	}
+-	invalidate(): void {}
+-	dispose(): void {}
+-}
+-
+-/** Role of the last message actually added to the response doc. */
+-let lastResponseRole: "user" | "assistant" | null = null;
+-
+-/**
+- * Begin a response-doc entry: always a blank spacer between turns, plus the
+- * divider ONLY between two successive assistant messages (never around a user
+- * message). `answerDivider` = "space" drops the rule, leaving plain
+- * blank-line spacing.
+- */
+-function beginResponseEntry(role: "user" | "assistant"): void {
+-	if (responseDoc.children.length > 0) responseDoc.addChild(new Spacer(1));
+-	if (
+-		role === "assistant" &&
+-		lastResponseRole === "assistant" &&
+-		answerDividerMode === "rule"
+-	)
+-		responseDoc.addChild(new AnswerDivider());
+-	lastResponseRole = role;
+-}
+-
+-function messageText(msg: any): string {
+-	const c = msg?.content;
+-	if (typeof c === "string") return c;
+-	if (Array.isArray(c))
+-		return c
+-			.filter((p: any) => p?.type === "text" && typeof p.text === "string")
+-			.map((p: any) => p.text)
+-			.join("");
+-	return "";
+-}
+-
+-/** Content with thinking blocks and tool calls stripped (panel C is response-only). */
+-function responseContent(msg: any): any[] {
+-	return (Array.isArray(msg?.content) ? msg.content : []).filter(
+-		(c: any) => c?.type !== "thinking" && c?.type !== "toolCall",
+-	);
+-}
+-
+-/**
+- * Collapsible skill invocation for the response doc (trim mode).
+- *
+- * Stock pi renders a SkillInvocationMessageComponent tied to the global
+- * ctrl+o expand flag; that component is not exported and the doc has no
+- * access to the flag, so this keeps equivalent local toggle state instead:
+- * collapsed `[skill] name` by default, click to expand/collapse, with the
+- * user's own message below. Without this the doc dumped the raw
+- * `<skill>...full SKILL.md...</skill>` text with no collapse option.
+- */
+-// pi-split-skill: collapsible skill blocks in the trim-mode response doc
+-class ResponseSkillBlock extends Container {
+-	private expanded = false;
+-	private body = new Container();
+-	constructor(
+-		private skillName: string,
+-		private skillContent: string,
+-		private userText: string | undefined,
+-	) {
+-		super();
+-		this.addChild(this.body);
+-		this.rebuild();
+-	}
+-	private toggle(): void {
+-		this.expanded = !this.expanded;
+-		this.rebuild();
+-		requestRender();
+-	}
+-	private rebuild(): void {
+-		this.body.clear();
+-		const th = getMarkdownTheme();
+-		const self = this;
+-		const label = new Text(
+-			`${th.bold(`[skill] ${this.skillName}`)} (${this.expanded ? "click to collapse" : "click to expand"})`,
+-			0,
+-			0,
+-		);
+-		this.body.addChild(
+-			new MouseRegion(label, (event) => {
+-				if (event.type !== "click" || event.button !== "left") return undefined;
+-				self.toggle();
+-				return { handled: true };
+-			}),
+-		);
+-		if (this.expanded) {
+-			this.body.addChild(new Spacer(1));
+-			this.body.addChild(new Markdown(this.skillContent, 0, 0, th));
+-		}
+-		if (this.userText && this.userText.trim()) {
+-			this.body.addChild(new Spacer(1));
+-			this.body.addChild(new UserMessageComponent(this.userText, th));
+-		}
+-	}
+-}
+-
+-/** Append a message to the response doc (user or assistant). */
+-function addResponseMessage(msg: any): void {
+-	try {
+-		if (msg.role === "user") {
+-			const text = messageText(msg);
+-			if (!text.trim()) return;
+-			beginResponseEntry("user");
+-			const skill = parseSkillBlock(text);
+-			if (skill) {
+-				responseDoc.addChild(
+-					new ResponseSkillBlock(skill.name, skill.content, skill.userMessage),
+-				);
+-			} else {
+-				responseDoc.addChild(new UserMessageComponent(text, getMarkdownTheme()));
+-			}
+-			return;
+-		}
+-		if (msg.role === "assistant") {
+-			const content = responseContent(msg);
+-			const hasText = content.some(
+-				(c: any) =>
+-					c?.type === "text" && typeof c.text === "string" && c.text.trim(),
+-			);
+-			// Keep empty-text messages whose stopReason shows an error marker.
+-			if (!hasText && msg.stopReason !== "error" && msg.stopReason !== "aborted")
+-				return;
+-			beginResponseEntry("assistant");
+-			// toolCalls are stripped too so the component's error/abort markers
+-			// render (it suppresses them when toolCalls exist — in the full
+-			// transcript the tool components show errors instead).
+-			responseDoc.addChild(
+-				new AssistantMessageComponent(
+-					{ ...msg, content },
+-					true,
+-					getMarkdownTheme(),
+-					"Thinking…",
+-					1,
+-					[],
+-				),
+-			);
+-		}
+-	} catch {
+-		/* theme not ready yet — skipped; rebuilt on next reconstruct */
+-	}
+-}
+-
+-/** Rebuild the whole response doc from the current branch. */
+-function rebuildResponseDoc(ctx: ExtensionContext): void {
+-	responseDoc.clear();
+-	streamingResponseComponent = null;
+-	lastResponseRole = null;
+-	const branch = ctx.sessionManager.getBranch();
+-	for (const entry of branch) {
+-		if (entry.type !== "message") continue;
+-		const msg = (entry as any).message;
+-		if (msg) addResponseMessage(msg);
+-	}
+-}
+-
+-/** Live-stream an assistant message into the doc (lazy: created on first visible text). */
+-function responseMessageUpdate(msg: any): void {
+-	if (msg?.role !== "assistant") return;
+-	const stripped = { ...msg, content: responseContent(msg) };
+-	const hasVisible = stripped.content.some(
+-		(c: any) => c?.type === "text" && typeof c.text === "string" && c.text.trim(),
+-	);
+-	if (!streamingResponseComponent) {
+-		// Pure tool-call / thinking rounds never create a component — no stray
+-		// spacers accumulate in the doc.
+-		if (!hasVisible) return;
+-		try {
+-			beginResponseEntry("assistant");
+-			streamingResponseComponent = new AssistantMessageComponent(
+-				undefined as any,
+-				true,
+-				getMarkdownTheme(),
+-				"Thinking…",
+-				1,
+-				[],
+-			);
+-			responseDoc.addChild(streamingResponseComponent);
+-		} catch {
+-			/* theme not ready */
+-			return;
+-		}
+-	}
+-	try {
+-		streamingResponseComponent.updateContent(stripped, true);
+-	} catch {
+-		/* ignore */
+-	}
+-}
+-
+-function responseMessageEnd(msg: any): void {
+-	if (msg?.role !== "assistant") return;
+-	if (streamingResponseComponent) {
+-		try {
+-			streamingResponseComponent.updateContent(
+-				{ ...msg, content: responseContent(msg) },
+-				false,
+-			);
+-		} catch {
+-			/* ignore */
+-		}
+-		streamingResponseComponent = null;
+-	} else {
+-		// No component was streamed (no update fired, or thinking/tool-only
+-		// round): finalize from the full message — addResponseMessage itself
+-		// skips empty text and keeps error/abort markers.
+-		addResponseMessage(msg);
+-	}
+-}
+-
+ // ─── tool buffer ─────────────────────────────────────────────────────────────
+ 
+ let toolsVersionCounter = 0;
+@@ -749,9 +723,11 @@
  	id: string;
  	name: string;
  	args: string;
@@ -259,7 +541,11 @@
  	output: string;
  	active: boolean;
  	isError: boolean;
-@@ -862,6 +1065,13 @@
++	cancelled?: boolean;
+ 	subagent?: boolean;
+ 	agent?: string;
+ 	/** Last image block of the result (e.g. `read` on an image file), so the
+@@ -862,6 +838,13 @@
  	}
  }
  
@@ -273,7 +559,15 @@
  function setToolOutput(e: ToolEntry, text: string): void {
  	// SV-16: cap BEFORE splitting so the split never sees unbounded text.
  	const capped = capToolText(text);
-@@ -891,6 +1101,7 @@
+@@ -886,11 +869,15 @@
+  * the newest-first display and the MAX_TOOLS eviction (oldest shifted out)
+  * behave identically for resumed and live entries. */
+ function ingestToolCall(id: string, name: string, args: any, startedAt?: number): void {
++	const existing = toolsBy.get(id);
++	if (existing?.active) return;
++	if (existing) toolOrder.splice(toolOrder.indexOf(id), 1);
+ 	toolOrder.push(id);
+ 	toolsBy.set(id, {
  		id,
  		name,
  		args: argsJson(args),
@@ -281,9 +575,29 @@
  		output: "",
  		active: true,
  		isError: false,
-@@ -970,11 +1181,7 @@
+@@ -928,6 +915,7 @@
  	}
- 	const prefix = `${mark} ${name}${badge}${dur}`;
+ 	e.active = false;
+ 	e.isError = isError;
++	e.cancelled = isError && /^(?:operation|request|command|tool(?: execution)?) (?:was )?(?:cancelled|canceled|aborted)\b/i.test(text.trim());
+ 	cancelPendingToolsFlush();
+ 	toolsVersionCounter++;
+ }
+@@ -949,7 +937,7 @@
+ 
+ /** One tool's summary row: status mark, name, badge, duration, args. */
+ function toolHeaderRow(th: Theme, e: ToolEntry, textWidth: number): string {
+-	const mark = e.active
++	const mark = e.cancelled ? th.fg("warning", "⊘") : e.active
+ 		? th.fg("warning", "●")
+ 		: e.isError
+ 			? th.fg("error", "✗")
+@@ -968,13 +956,9 @@
+ 		else if (e.active && Date.now() - e.startedAt >= 1000)
+ 			dur = th.fg("warning", ` ${formatDuration(Date.now() - e.startedAt, true)}`);
+ 	}
+-	const prefix = `${mark} ${name}${badge}${dur}`;
++	const prefix = `${mark} ${name}${badge}${dur}${e.cancelled ? " cancelled" : ""}`;
  	const room = textWidth - visibleWidth(prefix) - 1;
 -	const args =
 -		e.args && room >= 8
@@ -294,7 +608,16 @@
  }
  
  /** Live-output view (bottom-frame [▶] / /split-tools-live): the pinned
-@@ -1015,8 +1222,10 @@
+@@ -983,7 +967,7 @@
+  * regardless of zoom / compact mode. */
+ function liveToolItems(th: Theme, e: ToolEntry, textWidth: number): BodyItem[] {
+ 	const out: BodyItem[] = [];
+-	const state = e.active ? "running" : e.isError ? "failed" : "finished";
++	const state = e.active ? "running" : e.cancelled ? "cancelled" : e.isError ? "failed" : "completed";
+ 	let status = ` ▶ live output · ${state}`;
+ 	const newer = streamingActiveIds().filter((id) => id !== e.id);
+ 	if (newer.length > 0) {
+@@ -1015,8 +999,10 @@
  		const e = toolsBy.get(id);
  		if (!e) continue;
  		out.push(toolHeaderRow(th, e, textWidth));
@@ -306,7 +629,7 @@
  			continue;
  		}
  		const content = (e.output || "")
-@@ -1764,17 +1973,9 @@
+@@ -1764,17 +1750,9 @@
  		const entries = recentEntries();
  		// Reserve the bottom half for the edit diff (min 2 list rows) when the
  		// diff subpanel is shown; otherwise the list owns the whole panel.
@@ -326,7 +649,7 @@
  		const diffRows = hasDiff ? Math.max(0, height - listRows - 6) : 0;
  
  		const meta = (e: FileEntry) =>
-@@ -1795,13 +1996,13 @@
+@@ -1795,13 +1773,13 @@
  				});
  				for (const e of run)
  					rows.push({
@@ -342,7 +665,7 @@
  						files: 1,
  					});
  			}
-@@ -1820,7 +2021,6 @@
+@@ -1820,7 +1798,6 @@
  		if (entries.length > filesShown)
  			body.push(row(` ${th.fg("dim", `… +${entries.length - filesShown} more`)}`));
  		body.push(row(` ${th.fg("dim", LEGEND)}`));
@@ -350,7 +673,7 @@
  
  		// ── edit-diff subpanel (optional: /split-diff) ──
  		const diffBody: string[] = [];
-@@ -1855,11 +2055,9 @@
+@@ -1855,11 +1832,9 @@
  					diffBody.push(
  						row(` ${th.fg("dim", `… +${rendered.length - shown.length} more`)}`),
  					);
@@ -362,7 +685,7 @@
  			}
  		}
  
-@@ -2060,8 +2258,8 @@
+@@ -2060,8 +2035,8 @@
  
  /** Whether a zoomable panel is currently enabled (and composable). */
  function panelOn(id: PanelId): boolean {
@@ -373,7 +696,262 @@
  	return filesOn && typeof tuiRef?.setLayoutRoot === "function";
  }
  
-@@ -2206,8 +2404,13 @@
+@@ -2103,7 +2078,7 @@
+ /** Container for the trimmed doc (startup containers + response doc), the
+  * child of responseScrollView. Built lazily; holds live references into pi's
+  * base tree, so it stays valid across theme changes and resource reloads. */
+-let responseDocHost: Container | null = null;
++
+ 
+ /** Extract the transcript ScrollView from pi's base root (VStack[transcript,
+  * dock]): the entry with an own `child` property (baseDockOf finds the other
+@@ -2132,35 +2107,201 @@
+ 	return null;
+ }
+ 
+-/**
+- * SV-26: build the trimmed panel's document: pi's own startup header and
+- * loaded-resources containers mounted above the response doc. Those two
+- * containers are children[0..1] of the transcript's documentContainer and
+- * hold the startup banner + [Context]/[Skills]/[Prompts]/[Extensions]
+- * listing. Trim mode unmounts the base transcript, which erased them; the
+- * response doc mirrors branch messages only and never contained them.
+- * Mounting the LIVE instances here (not snapshots) keeps ctrl+o header
+- * expansion, theme updates and /reload resource refreshes working, and never
+- * double-mounts: while trim is on the base transcript is unmounted, and when
+- * trim toggles off these containers return with it. Requires exactly the
+- * expected [header, resources, chat] triple; any other shape degrades to the
+- * old response-only doc (never risk mounting chatContainer here).
+- */
+-function buildTrimDoc(base: Component): Container {
+-	if (!responseDocHost) {
+-		responseDocHost = new Container();
+-		try {
+-			const kids = (baseTranscriptOf(base) as any)?.child?.children;
+-			if (Array.isArray(kids) && kids.length === 3) {
+-				responseDocHost.addChild(kids[0]);
+-				responseDocHost.addChild(kids[1]);
++// Pi 1.7.0's fullscreen document contains [header, resources, chat]. Keep
++// warnings, custom prompts, and explicit shell output as native components.
++// The projection owns its layout only; it never modifies the source document.
++type NativeRow = Component & {
++	constructor: { name: string };
++	text?: string;
++	lastMessage?: { content: { type: string; thinking?: string }[]; stopReason?: string };
++	isStreaming?: boolean;
++	markdownTheme?: ReturnType<typeof getMarkdownTheme>;
++	markdownTransformers?: ConstructorParameters<typeof AssistantMessageComponent>[5];
++	outputPad?: number;
++	toolCallId?: string;
++	toolName?: string;
++	args?: Record<string, unknown>;
++	result?: { content?: { type: string; text?: string }[]; isError?: boolean; details?: { fullOutputPath?: string } };
++	isPartial?: boolean;
++	expanded?: boolean;
++	setExpanded?: (expanded: boolean) => void;
++	message?: { customType?: string; details?: { status?: string; error?: string; others?: { status?: string; error?: string }[] } };
++};
++type AuditTurn = {
++	number: number;
++	key: Component;
++	userText?: string;
++	rows: Component[];
++	tools: Map<string, NativeRow>;
++	technical: NativeRow[];
++	thinking: NativeRow[];
++};
++const expandedAudits = new WeakSet<Component>();
++let visibleAudits: AuditTurn[] = [];
++const projectedAssistants = new WeakMap<NativeRow, {
++	message: NativeRow["lastMessage"]; streaming?: boolean; component: AssistantMessageComponent;
++}>();
++const technicalNoticeTypes = new Set(["subagent-notification", "workflow-result"]);
++
++function assistantProjection(row: NativeRow): Component | undefined {
++	const message = row.lastMessage;
++	if (!message) return row;
++	if (!message.content.some(block => block.type === "thinking" || block.type === "toolCall")) return row;
++	if (!message.content.some(block => block.type === "text")
++		&& !["length", "error", "aborted"].includes(message.stopReason ?? "")) return undefined;
++	let projection = projectedAssistants.get(row);
++	if (!projection) {
++		projection = {
++			message: undefined,
++			component: new AssistantMessageComponent(
++				undefined, true, row.markdownTheme ?? getMarkdownTheme(), "", row.outputPad ?? 1, row.markdownTransformers ?? [],
++			),
++		};
++		projectedAssistants.set(row, projection);
++	}
++	if (projection.message !== message || projection.streaming !== row.isStreaming || row.isStreaming) {
++		projection.message = message;
++		projection.streaming = row.isStreaming;
++		const content = message.content.filter(block => block.type !== "thinking" && block.type !== "toolCall");
++		projection.component.updateContent({ ...message, content } as Parameters<AssistantMessageComponent["updateContent"]>[0], !!row.isStreaming);
++	}
++	return projection.component;
++}
++
++function cleanTerminalText(value: string): string {
++	return value.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
++		.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
++		.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
++}
++
++function explicitShellResult(request: string | undefined, row: NativeRow): boolean {
++	if (!request || !["bash", "powershell"].includes(row.toolName ?? "")) return false;
++	const command = typeof row.args?.command === "string" ? row.args.command.trim() : "";
++	if (!command) return false;
++	const text = request.trim();
++	return text === command || text === `\`${command}\`` ||
++		/\b(?:show|print|return|give|paste|display)\b[^.\n]{0,70}\b(?:stdout|stderr|command output|terminal output|raw output|full output)\b/i.test(text);
++}
++
++// Render the stored text verbatim in audit mode. Native components still
++// handle images, provider-specific rendering and links to spooled output.
++function auditTool(row: NativeRow): Component[] {
++	const lines = (row.result?.content ?? []).filter(c => c.type === "text" && typeof c.text === "string")
++		.map(c => cleanTerminalText(c.text!)).join("\n");
++	const spooled = row.result?.details?.fullOutputPath;
++	const args = row.args ? cleanTerminalText(JSON.stringify(row.args, null, 2)) : "";
++	const native = row.isPartial || row.result?.content?.some(c => c.type !== "text") ? [row] : [];
++	return [new Text(`Tool · ${displayValue(row.toolName ?? "unknown")}`, 1, 0), ...native, ...(args && args !== "{}" ? [new Text(`Arguments\n${args}`, 1, 0)] : []),
++		...(lines && !row.isPartial ? [new Text(`Recorded output\n${lines}`, 1, 0)] : []),
++		...(spooled ? [new Text(`Full output file: ${cleanTerminalText(spooled)}`, 1, 0)] : [])];
++}
++
++function auditSummary(turn: AuditTurn): string {
++	const tools = [...turn.tools.values()];
++	const active = tools.filter(row => row.isPartial).length;
++	const cancelled = tools.filter(row => toolsBy.get(row.toolCallId!)?.cancelled).length;
++	const errors = tools.filter(row => row.result?.isError && !toolsBy.get(row.toolCallId!)?.cancelled).length;
++	return [
++		tools.length ? `${tools.length} tool${tools.length === 1 ? "" : "s"}` : "",
++		turn.thinking.length ? "reasoning" : "",
++		turn.technical.length ? `${turn.technical.length} agent update${turn.technical.length === 1 ? "" : "s"}` : "",
++		active ? `${active} running` : "",
++		errors ? `${errors} failed` : "",
++		cancelled ? `${cancelled} cancelled` : "",
++	].filter(Boolean).join(" · ") || "No tool activity";
++}
++
++class CleanConversation extends Container {
++	constructor(private native: Container, private theme: Theme) { super(); }
++	// Native owns invalidation and the assistant projections update below.
++	invalidate(): void {}
++	render(width: number): string[] {
++		const turns: AuditTurn[] = [];
++		let current: AuditTurn | undefined;
++		for (const item of this.native.children as NativeRow[]) {
++			const isUser = item instanceof UserMessageComponent;
++			if (!current || isUser) {
++				current = { number: turns.length + 1, key: item, userText: isUser ? item.text : undefined,
++					rows: [], tools: new Map(), technical: [], thinking: [] };
++				turns.push(current);
++			}
++			if (typeof item.toolCallId === "string" && typeof item.toolName === "string") {
++				if (current.tools.has(item.toolCallId)) continue;
++				current.tools.set(item.toolCallId, item);
++				if (explicitShellResult(current.userText, item)) current.rows.push(item);
++				else {
++					const warning = item.result?.content?.find(part => part.type === "text" && typeof part.text === "string")?.text
++						?.split(/\r?\n/, 1)[0];
++					if (warning && (item.result?.isError || /\b(?:warning|approval required|approval requested|permission required|confirmation required)\b/i.test(warning))) {
++						current.rows.push(new Text(this.theme.fg(item.result?.isError ? "error" : "warning",
++							`${item.toolName} · ${displayValue(cleanTerminalText(warning)).slice(0, 160)}`), 1, 0));
++					}
++				}
++			} else if (item instanceof AssistantMessageComponent) {
++				if (item.lastMessage?.content.some(block => block.type === "thinking" && block.thinking?.trim())) current.thinking.push(item);
++				const visible = assistantProjection(item);
++				const previous = current.rows.at(-1);
++				if (visible && previous instanceof AssistantMessageComponent && answerDividerMode === "rule"
++					&& item.lastMessage?.content.some(block => block.type === "text")) {
++					current.rows.push(new Text(this.theme.fg("border", "────────"), 1, 0));
++				}
++				if (visible) current.rows.push(visible);
++			} else if (item.message?.customType && technicalNoticeTypes.has(item.message.customType)) {
++				current.technical.push(item);
++				const details = item.message.details;
++				for (const result of details ? [details, ...(details.others ?? [])] : []) {
++					if (result.error) current.rows.push(new Text(this.theme.fg("error",
++						`Agent · ${displayValue(cleanTerminalText(result.error)).slice(0, 160)}`), 1, 0));
++				}
++			} else if (!(item instanceof Spacer)) {
++				current.rows.push(item);
+ 			}
+-		} catch {
+-			/* unexpected tree shape — response doc only */
+ 		}
+-		responseDocHost.addChild(responseDoc);
++
++		const projected: Component[] = [];
++		visibleAudits = turns.filter(turn => turn.userText !== undefined || turn.tools.size || turn.thinking.length || turn.technical.length);
++		let number = 0;
++		for (const turn of turns) {
++			if (projected.length && turn.userText !== undefined) projected.push(new Spacer(1));
++			projected.push(...turn.rows);
++			if (turn.userText === undefined && !turn.tools.size && !turn.thinking.length && !turn.technical.length) continue;
++			const opened = expandedAudits.has(turn.key);
++			number++;
++			const label = new Text(this.theme.fg("accent", `${opened ? "▾" : "▸"} Audit #${number}`)
++				+ this.theme.fg("muted", `  ${auditSummary(turn)}`), 1, 0);
++			projected.push(new MouseRegion(label, event => {
++				if (event.type !== "click" || event.button !== "left") return;
++				toggleAudit(turn);
++				return { handled: true };
++			}));
++			if (!opened) continue;
++			for (const thinking of turn.thinking) {
++				const text = thinking.lastMessage?.content.filter(block => block.type === "thinking")
++					.map(block => block.thinking ?? "").join("\n\n");
++				if (text) projected.push(new Text(this.theme.fg("thinkingText", `Reasoning summary\n${cleanTerminalText(text)}`), 1, 0));
++			}
++			for (const tool of turn.tools.values()) projected.push(...auditTool(tool));
++			projected.push(...turn.technical);
++		}
++		this.children = projected;
++		return super.render(width);
+ 	}
+-	return responseDocHost;
++}
++
++function toggleAudit(turn: AuditTurn): void {
++	if (expandedAudits.has(turn.key)) expandedAudits.delete(turn.key);
++	else expandedAudits.add(turn.key);
++	requestRender();
++}
++
++function buildTrimDoc(base: Component): Container | null {
++	const kids = (baseTranscriptOf(base) as { child?: Container } | null)?.child?.children;
++	if (!Array.isArray(kids) || kids.length !== 3 || !(kids[2] instanceof Container)) return null;
++	const host = new Container();
++	host.addChild(kids[0]!);
++	host.addChild(kids[1]!);
++	host.addChild(new CleanConversation(kids[2], themeGetter!()));
++	return host;
+ }
+ 
+ /** Build the trimmed inner: VStack([responseScroll, dock]) like pi's viewport. */
+@@ -2170,7 +2311,9 @@
+ 	const dock = baseDockOf(base);
+ 	if (!dock) return null;
+ 	if (!responseScrollView) {
+-		responseScrollView = new ScrollView(buildTrimDoc(base), {
++		const doc = buildTrimDoc(base);
++		if (!doc) return null;
++		responseScrollView = new ScrollView(doc, {
+ 			follow: "end",
+ 			// A1: in trim mode pi's own transcript (primary) is not mounted;
+ 			// without this the FIRST laid-out ScrollView — the Thinking panel —
+@@ -2200,14 +2343,19 @@
+ 	// Trim mode swaps pi's transcript for the response doc; the base root's
+ 	// dock (editor/footer) is preserved inside the swapped inner.
+ 	let root = inner;
+-	if (trimResponse) {
++	if (transcriptMode === "clean") {
+ 		const trimmed = buildTrimInner(theme);
+ 		if (trimmed) root = trimmed;
  	}
  	const visible = workspacePanels();
  	if (visible.thinking || visible.tools) root = buildBand(theme, root);
@@ -387,25 +965,42 @@
  	// Set the real bases (dock width, band height, width split) on the
  	// freshly built entries.
  	applyGeometry();
-@@ -2220,7 +2423,7 @@
+@@ -2220,7 +2368,7 @@
  	if (zoomed && !panelOn(zoomed)) zoomed = null;
  	const visible = workspacePanels();
  	workspaceMask = workspaceFingerprint();
 -	const wantAny = visible.thinking || visible.tools || visible.files || trimResponse || zoomed !== null;
-+	const wantAny = workspaceDevelopment() || workspaceOrchestration() || visible.thinking || visible.tools || visible.files || trimResponse || zoomed !== null;
++	const wantAny = transcriptMode === "clean" || workspaceDevelopment() || workspaceOrchestration() || visible.thinking || visible.tools || visible.files || trimResponse || zoomed !== null;
  	if (!wantAny || !tuiRef || typeof tuiRef.setLayoutRoot !== "function") {
  		if (isLayoutLayerActive("ui")) setLayoutLayer("ui", null);
  		return;
-@@ -2288,6 +2491,8 @@
+@@ -2246,7 +2394,6 @@
+ 			WIDGET_KEY,
+ 			(tui, theme) => {
+ 				tuiRef = tui;
+-				docTheme = theme;
+ 				themeGetter = () => ctx.ui.theme;
+ 				notifyFn = (msg, level) => ctx.ui.notify(msg, level);
+ 				initLayoutManager(tui);
+@@ -2274,7 +2421,7 @@
+ 						else if (fp !== composedThemeFp) {
+ 							composedThemeFp = fp;
+ 							if (anyPanelActive()) {
+-								rebuildResponseDoc(ctx);
++								responseScrollView = null;
+ 								reconcileLayout(liveTheme);
+ 							}
+ 						}
+@@ -2288,6 +2435,8 @@
  						)
  							applyGeometry();
  						const cols = tuiRef?.terminal?.columns ?? width;
-+						if (workspaceOrchestration() && cols < 98)
++						if (workspaceOrchestration() && cols < 98 && showOrchestrationAgents())
 +							return workspaceStatus(liveTheme, width);
  						return filesOn && cols < MIN_TERM_WIDTH ? widgetLines(liveTheme, width) : [];
  					},
  					invalidate: () => {},
-@@ -2295,6 +2500,10 @@
+@@ -2295,6 +2444,10 @@
  			},
  			{ placement: "belowEditor" },
  		);
@@ -416,17 +1011,48 @@
  	};
  
  	/** Rebuild all buffers from the current branch (start / reload / tree). */
-@@ -2405,6 +2614,9 @@
+@@ -2307,7 +2460,8 @@
+ 		files.clear();
+ 		bumpFilesVersion();
+ 		clearEditDiff();
+-		rebuildResponseDoc(ctx);
++		responseScrollView = null;
++		visibleAudits = [];
+ 
+ 		const branch = ctx.sessionManager.getBranch();
+ 		// SV-27: the "turn" scope has to survive a restart / branch switch, so the
+@@ -2361,9 +2515,9 @@
+ 		}
+ 		const thoughts: string[] = [];
+ 		if (thinkingScope === "turn") {
+-			for (const t of thoughtsSinceLastUser(turns)) thoughts.push(t);
++			thoughts.push(...thoughtsSinceLastUser(turns));
+ 		} else {
+-			for (const turn of turns) for (const t of turn.thoughts) thoughts.push(t);
++			for (const turn of turns) thoughts.push(...turn.thoughts);
+ 		}
+ 		if (thoughts.length) {
+ 			for (const t of thoughts) {
+@@ -2375,6 +2529,7 @@
+ 			thinking.version++;
+ 		}
+ 		ensureWidget(ctx);
++		if (!startupPending && tuiRef) reconcileLayout(ctx.ui.theme);
+ 		if (anyPanelActive()) requestRender();
+ 	};
+ 
+@@ -2405,6 +2560,10 @@
  		answerDividerMode = cfg.answerDivider;
  		trimResponse = cfg.trimResponse;
  		if (REG.workspaceMode && !pi.getFlag("no-split")) selectWorkspace(REG.workspaceMode);
 +		workspaceCwd = ctx.cwd;
 +		pi.events.emit("workspace:mode", workspaceMode);
++		pi.events.emit("workspace:transcript", transcriptMode);
 +		updateWorkspacePolling();
  		// SV-14: arm the startup composition BEFORE reconstruct — the widget
  		// factory runs synchronously inside it and is the first point where the
  		// fullscreen root is available (before the first paint). The deferred
-@@ -2443,6 +2655,15 @@
+@@ -2443,6 +2602,18 @@
  		if (ctx.mode === "tui") reconstruct(ctx);
  	});
  
@@ -434,7 +1060,10 @@
 +		pi.on(event, (_event, ctx) => {
 +			if (ctx.mode !== "tui") return;
 +			workspaceBusy = event === "agent_start";
-+			if (!workspaceBusy) refreshWorkspaceProject();
++			if (!workspaceBusy) {
++				if (thinking.streaming) thinking.end("");
++				refreshWorkspaceProject();
++			}
 +			requestRender();
 +		});
 +	}
@@ -442,7 +1071,50 @@
  	// Thinking stream.
  	pi.on("message_update", (event, ctx) => {
  		if (ctx.mode !== "tui") return;
-@@ -2622,6 +2843,7 @@
+@@ -2452,7 +2623,6 @@
+ 			else if (d.type === "thinking_delta") thinking.append(d.delta ?? "");
+ 			else if (d.type === "thinking_end") thinking.end(d.content ?? "");
+ 		}
+-		responseMessageUpdate((event as any).message);
+ 		if (anyPanelActive()) requestRender();
+ 	});
+ 
+@@ -2471,12 +2641,10 @@
+ 		if (msg?.role === "user" && thinkingScope === "turn") {
+ 			thinking.reset();
+ 		}
+-		if (msg?.role === "user") addResponseMessage(msg);
+ 		if (anyPanelActive()) requestRender();
+ 	});
+ 	pi.on("message_end", (event, ctx) => {
+ 		if (ctx.mode !== "tui") return;
+-		responseMessageEnd((event as any).message);
+ 		if (anyPanelActive()) requestRender();
+ 	});
+ 
+@@ -2590,10 +2758,8 @@
+ 
+ 	// Subagent tool calls: record files with "a" op AND tool panel entries.
+ 	pi.events.on("subagents:tool_call", (data) => {
+-		const { toolName, input, agent } = (data ?? {}) as {
+-			toolName?: string;
+-			input?: unknown;
+-			agent?: string;
++		const { toolName, input, agent, agentId, toolCallId } = (data ?? {}) as {
++			toolName?: string; input?: unknown; agent?: string; agentId?: string; toolCallId?: string;
+ 		};
+ 		if (!toolName) return;
+ 		// Files tracking with "a" op.
+@@ -2616,12 +2782,15 @@
+ 			/* never break the listener */
+ 		}
+ 		// Tool panel entry with [agent] badge.
+-		const id = `sub:${Date.now()}:${Math.random().toString(36).slice(2, 7)}`;
++		if (!toolCallId) return;
++		const id = agentId ? `sub:${agentId}:${toolCallId}` : toolCallId;
++		if (toolsBy.has(id)) return;
+ 		toolOrder.push(id);
+ 		toolsBy.set(id, {
  			id,
  			name: toolName,
  			args: argsJson(input),
@@ -450,7 +1122,7 @@
  			output: "",
  			active: false,
  			isError: false,
-@@ -2639,6 +2861,8 @@
+@@ -2639,6 +2808,8 @@
  	pi.on("session_shutdown", (_e, ctx) => {
  		if (ctx.mode !== "tui") return;
  		stopToolTicker();
@@ -459,7 +1131,7 @@
  		drag = null;
  		if (startupTimer) {
  			clearTimeout(startupTimer);
-@@ -2662,6 +2886,7 @@
+@@ -2662,6 +2833,7 @@
  		REG.activeGen = undefined;
  		if (isLayoutLayerActive("ui")) setLayoutLayer("ui", null);
  		ctx.ui.setWidget(WIDGET_KEY, undefined);
@@ -467,7 +1139,7 @@
  		widgetSet = false;
  	});
  
-@@ -2745,20 +2970,37 @@
+@@ -2745,20 +2917,37 @@
  		return true;
  	};
  
@@ -516,42 +1188,77 @@
  
  	pi.registerCommand("workspace", {
  		description: "Set the workspace layout: focus, development, orchestration, review, minimal",
-@@ -2776,12 +3018,34 @@
+@@ -2776,9 +2965,68 @@
  			}
  			REG.workspaceMode = selected as WorkspaceMode;
  			selectWorkspace(REG.workspaceMode);
 +			pi.events.emit("workspace:mode", workspaceMode);
 +			updateWorkspacePolling();
- 			reconcileLayout(ctx.ui.theme);
- 			requestRender();
- 			ctx.ui.notify(`Workspace · ${selected}`, "info");
- 		},
- 	});
- 
-+	pi.registerCommand("workspace-pin", {
-+		description: "Toggle a pinned panel: thinking, tools, or off",
-+		handler: async (args, ctx) => {
-+			if (ctx.mode !== "tui") return;
-+			const panel = args.trim().toLowerCase() ||
-+				await ctx.ui.select("Pin a workspace panel", ["thinking", "tools", "off"]);
-+			if (!panel) return;
-+			if (panel === "off") workspacePins.clear();
-+			else if (panel === "thinking" || panel === "tools") {
-+				if (workspacePins.has(panel)) workspacePins.delete(panel);
-+				else workspacePins.add(panel);
-+			} else {
-+				ctx.ui.notify("Use /workspace-pin thinking, tools, or off", "warning");
-+				return;
-+			}
 +			reconcileLayout(ctx.ui.theme);
 +			requestRender();
 +		},
 +	});
 +
- 	pi.registerCommand("split", {
- 		description:
- 			"Toggle all panels: off = bare pi layout, on = saved startup defaults",
-@@ -2809,6 +3073,7 @@
++	const setTranscriptMode = (mode: "clean" | "detailed", ctx: ExtensionContext) => {
++		REG.transcriptMode = transcriptMode = mode;
++		pi.events.emit("workspace:transcript", mode);
++		reconcileLayout(ctx.ui.theme);
++		requestRender();
++	};
++	pi.registerCommand("transcript", {
++		description: "Choose Clean or Detailed transcript rendering",
++		handler: async (args, ctx) => {
++			if (ctx.mode !== "tui" || !tuiRef?.setLayoutRoot) return;
++			const mode = args.trim().toLowerCase() || await ctx.ui.select(`Transcript · ${transcriptMode}`, ["clean", "detailed"]);
++			if (mode === "clean" || mode === "detailed") setTranscriptMode(mode, ctx);
++			else if (mode) ctx.ui.notify("Use /transcript clean or detailed", "warning");
++		},
++	});
++	pi.registerCommand("transcript-audit", {
++		description: "Expand or collapse a turn's original tool output and reasoning",
++		handler: async (args, ctx) => {
++			if (ctx.mode !== "tui" || !tuiRef?.setLayoutRoot) return;
++			if (transcriptMode !== "clean") {
++				setTranscriptMode("clean", ctx);
++				await new Promise(resolve => setTimeout(resolve, 100));
++			}
++			if (args.trim() === "latest") {
++				const latest = visibleAudits.at(-1);
++				if (latest) toggleAudit(latest);
++				return;
++			}
++			const turns = [...visibleAudits].reverse();
++			const labels = turns.map((turn, index) => `#${turns.length - index}  ${auditSummary(turn)}  ${displayValue(turn.userText ?? "").slice(0, 42)}`);
++			const choice = args.trim() || await ctx.ui.select("Expand or collapse a turn audit", labels);
++			if (!choice) return;
++			const direct = Number(choice);
++			const turn = Number.isInteger(direct) ? visibleAudits[direct - 1] : turns[labels.indexOf(choice)];
++			if (turn) toggleAudit(turn);
++		},
++	});
++
++	pi.registerCommand("workspace-pin", {
++		description: "Toggle a pinned panel: thinking, tools, orchestration, or off",
++		handler: async (args, ctx) => {
++			if (ctx.mode !== "tui") return;
++			const panel = args.trim().toLowerCase() ||
++				await ctx.ui.select("Pin a workspace panel", ["thinking", "tools", "orchestration", "off"]);
++			if (!panel) return;
++			if (panel === "off") workspacePins.clear();
++			else if (panel === "thinking" || panel === "tools" || panel === "orchestration") {
++				if (workspacePins.has(panel)) workspacePins.delete(panel);
++				else workspacePins.add(panel);
++			} else {
++				ctx.ui.notify("Use /workspace-pin thinking, tools, orchestration, or off", "warning");
++				return;
++			}
+ 			reconcileLayout(ctx.ui.theme);
+ 			requestRender();
+-			ctx.ui.notify(`Workspace · ${selected}`, "info");
+ 		},
+ 	});
+ 
+@@ -2809,6 +3057,7 @@
  				trimResponse = false;
  				zoomed = null;
  				reconcileLayout(ctx.ui.theme);
@@ -559,7 +1266,7 @@
  				ctx.ui.notify("Split view off (all panels) · /split-save saves defaults", "info");
  			} else {
  				const cfg = normalizeConfig(loadUiPanelsConfig());
-@@ -2824,6 +3089,7 @@
+@@ -2824,6 +3073,7 @@
  					trimResponse = cfg.trimResponse;
  				}
  				reconcileLayout(ctx.ui.theme);
@@ -567,3 +1274,61 @@
  				ctx.ui.notify("Split view on (saved layout) · /split-save saves defaults", "info");
  			}
  		},
+@@ -3000,52 +3250,17 @@
+ 			else if (arg === "space") answerDividerMode = "space";
+ 			else answerDividerMode = answerDividerMode === "rule" ? "space" : "rule";
+ 			// Doc children were built with the old mode → rebuild from branch.
+-			rebuildResponseDoc(ctx);
++			responseScrollView = null;
+ 			if (anyPanelActive()) requestRender();
+ 			ctx.ui.notify(`Answer divider: ${answerDividerMode}`, "info");
+ 		},
+ 	});
+ 
+ 	pi.registerCommand("split-trim-response", {
+-		description:
+-			"Panel C: full transcript ↔ response-only (on|off) — response-only: text-only (native parity), full scrollback, scroll offset preserved on branch switch",
+-		handler: async (args, ctx) => {
+-			if (ctx.mode !== "tui") {
+-				ctx.ui.notify("/split-trim-response requires interactive mode", "error");
+-				return;
+-			}
+-			if (!tuiRef || typeof tuiRef.setLayoutRoot !== "function") {
+-				ctx.ui.notify("/split-trim-response requires fullscreen mode", "warning");
+-				return;
+-			}
+-			const arg = String(args ?? "")
+-				.trim()
+-				.toLowerCase();
+-			const next = arg === "on" ? true : arg === "off" ? false : !trimResponse;
+-			if (next) {
+-				const base = getBaseRoot();
+-				if (!base) {
+-					ctx.ui.notify("Layout root not ready yet", "warning");
+-					return;
+-				}
+-				// SV-22: trim mode swaps the transcript for the response doc and
+-				// keeps only the extracted editor dock. If the dock cannot be
+-				// extracted, fail loudly instead of silently leaving the native
+-				// transcript while claiming response-only.
+-				if (!baseDockOf(base)) {
+-					ctx.ui.notify(
+-						"Panel C unavailable: editor dock not found in the layout root",
+-						"error",
+-					);
+-					return;
+-				}
+-			}
+-			trimResponse = next;
+-			reconcileLayout(ctx.ui.theme);
+-			ctx.ui.notify(
+-				`Panel C: ${trimResponse ? "response only" : "full transcript"}`,
+-				"info",
+-			);
++		description: "Toggle between Clean and Detailed transcripts",
++		handler: async (_args, ctx) => {
++			if (ctx.mode === "tui" && tuiRef?.setLayoutRoot)
++				setTranscriptMode(transcriptMode === "clean" ? "detailed" : "clean", ctx);
+ 		},
+ 	});
+ 

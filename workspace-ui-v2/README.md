@@ -25,6 +25,20 @@ Use `/workspace-pin thinking` or `/workspace-pin tools` to toggle pinning.
 Minimal. Use the tool panel's expand button or `/split-tools-view` for
 details, and `/lens-widget-toggle` for the Lens file diagnostics.
 
+In fullscreen Pi, Clean is the default transcript. Click a turn's Audit
+row or use `/transcript-audit` to open its recorded arguments, output,
+reasoning summary, and agent updates. `/transcript-audit latest` toggles
+the latest turn. `/transcript detailed` restores Pi's original technical
+transcript and its usual expansion controls. The transcript choice lasts
+through `/reload` and a fresh process starts in Clean.
+
+Clean keeps user-entered shell output, meaningful failures and warnings,
+and native approval dialogs visible. For unusually phrased requests,
+use the audit row to find captured tool output. Audit data comes from
+native transcript rows. Tools that spool full output retain their original
+output-file reference. Use `/workspace-pin orchestration` to keep the side
+panes open in an empty workspace.
+
 Orchestration shows both columns at 128 characters and wider. Below that the
 Evidence pane folds away. Below 98 columns the agent pane also folds away and
 the compact agent status and native commands remain available. Agent data

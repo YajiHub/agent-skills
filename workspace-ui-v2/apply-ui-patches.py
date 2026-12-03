@@ -14,8 +14,8 @@ PATCHES = (
     ("@juanbenjumea/pi-dynamic-footer", "0.2.0", "observability.ts", "footer-0.2.0.patch"),
 )
 UPGRADES = {
-    "pi-split-view": ("split-view-refinement.patch", "split-view-orchestration-upgrade.patch"),
-    "@juanbenjumea/pi-dynamic-footer": ("footer-refinement.patch",),
+    "pi-split-view": ("split-view-transcript.patch", "split-view-refinement.patch", "split-view-orchestration-upgrade.patch"),
+    "@juanbenjumea/pi-dynamic-footer": ("footer-transcript.patch", "footer-refinement.patch"),
 }
 
 

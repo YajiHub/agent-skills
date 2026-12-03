@@ -17,15 +17,21 @@
  
  import { createFileStorage, getDefaultObservabilityDir, type Storage } from "./lib/storage/index.js";
  import {
-@@ -123,6 +124,20 @@
+@@ -123,6 +124,26 @@
  /* ───── Extension ───── */
  
  export default function (pi: ExtensionAPI) {
 +  let workspaceMode = "development";
++  let transcriptMode = "clean";
 +  let footerDiagnostics = (): string[] => [];
 +  pi.events.on("workspace:mode", (mode) => {
 +    if (typeof mode !== "string") return;
 +    workspaceMode = mode;
++    requestFooterRender();
++  });
++  pi.events.on("workspace:transcript", (mode) => {
++    if (mode !== "clean" && mode !== "detailed") return;
++    transcriptMode = mode;
 +    requestFooterRender();
 +  });
 +  pi.registerCommand("workspace-status", {
@@ -38,7 +44,7 @@
    const storage: Storage = createFileStorage({
      dir: getDefaultObservabilityDir(),
    });
-@@ -452,7 +467,7 @@
+@@ -452,7 +473,7 @@
  
      const elapsedMs = Date.now() - state.agentStartTime;
      state.agentStartTime = null;
@@ -47,7 +53,7 @@
  
      let input = 0;
      let output = 0;
-@@ -569,6 +584,7 @@
+@@ -569,6 +590,7 @@
            clearInterval(timer);
            clearInterval(quotaTimer);
            requestFooterRender = () => {};
@@ -55,7 +61,7 @@
          },
          invalidate() {},
          render(width: number): string[] {
-@@ -615,16 +631,47 @@
+@@ -615,16 +637,48 @@
              extraUsage: state.extraQuotaUsage,
            };
  
@@ -101,13 +107,14 @@
 +            builtinRenderers.cost(input),
 +            ...Array.from(footerData.getExtensionStatuses().values()),
 +          ].filter(Boolean);
-+          const first = fit([model, provider, context, state.isStreaming ? theme.fg("accent", "Working") : ""]);
++          const first = fit([model, provider, context]);
 +          if (workspaceMode === "minimal") return [first];
 +          const second = fit([
 +            segment("git"),
 +            lens ? theme.fg("muted", "Lens ") + lens : "",
 +            input.settings.segments.usageBars ? shortQuota : "",
 +            segment("tokens"),
++            theme.fg("muted", `${workspaceMode} · ${transcriptMode}`),
 +          ]);
 +          return [first, second || theme.fg("dim", "/workspace-status")];
          },
