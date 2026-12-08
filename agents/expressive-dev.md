@@ -13,9 +13,9 @@ Accept exactly one reserved task ID and allowed path list. Check baseline,
 workspace and genuine scope before editing. If another writer is present or the
 task was already implemented, stop with BLOCKED; do not redo or overwrite it.
 When the project's guard is enabled or the brief supplies the shared registry, run the
-installed helper at `~/agent-skills/runtime-v2/writer_preflight.py` exactly once.
+installed helper at `~/.pi/agent/workflows/runtime/writer_preflight.py` exactly once.
 From the project root use:
-`python3 ~/agent-skills/runtime-v2/writer_preflight.py --db .pi-project/tasks.sqlite --task TASK-ID --agent expressive-dev`
+`python3 ~/.pi/agent/workflows/runtime/writer_preflight.py --db .pi-project/tasks.sqlite --task TASK-ID --agent expressive-dev`
 (replace TASK-ID with the actual ID). For an isolated worktree, use the
 orchestrator-provided absolute registry path even if the parent project's
 guard marker is absent from the worktree. A missing claim,

@@ -11,7 +11,7 @@ replace the existing WezTerm configuration blindly.
 Open a separate shell pane in the same trusted project directory and run:
 
 ```sh
-python3 ~/agent-skills/runtime-v2/dashboard.py --watch 3
+python3 ~/.pi/agent/workflows/runtime/dashboard.py --watch 3
 ```
 
 The dashboard only reads the registry. It shows reserved vs dispatched tasks,

@@ -17,12 +17,14 @@ class InstallerTest(unittest.TestCase):
         (self.repo / ".git").mkdir(parents=True)
         self.pi.mkdir()
         # Staging import updates Pi v2 files atop an existing source checkout.
-        for skill in ("system-archaeologist", "codebase-xray", "pair-navigator",
-                      "rubber-duck-grill", "grill-me", "impeccable", "agent-browser",
-                      "caveman", "superpower/systematic-debugging",
-                      "superpower/test-driven-development",
-                      "superpower/verification-before-completion",
-                      "superpower/requesting-code-review"):
+        for skill in ("skills/planning/system-archaeologist", "skills/planning/grill-me",
+                      "skills/learning/codebase-xray", "skills/learning/pair-navigator",
+                      "skills/learning/rubber-duck-grill", "skills/design/impeccable",
+                      "skills/design/agent-browser", "skills/design/portfolio-card",
+                      "skills/communication/caveman", "vendor/superpowers/systematic-debugging",
+                      "vendor/superpowers/test-driven-development",
+                      "vendor/superpowers/verification-before-completion",
+                      "vendor/superpowers/requesting-code-review"):
             path = self.repo / skill / "SKILL.md"
             path.parent.mkdir(parents=True)
             path.write_text("# Existing skill\n", encoding="utf-8")
@@ -36,11 +38,12 @@ class InstallerTest(unittest.TestCase):
         result = self.run_cli()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Preview only", result.stdout)
-        self.assertFalse((self.repo / "orchestrate").exists())
+        self.assertFalse((self.repo / "skills/delivery/orchestrate").exists())
         self.assertFalse((self.pi / "agents").exists())
 
     def test_existing_local_changes_are_preserved(self):
-        path = self.repo / "PLAYBOOK.md"
+        path = self.repo / "docs/PLAYBOOK.md"
+        path.parent.mkdir()
         path.write_text("user changes", encoding="utf-8")
         result = self.run_cli()
         self.assertNotEqual(result.returncode, 0)
@@ -55,25 +58,47 @@ class InstallerTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Existing non-symlink", result.stderr)
 
+    def test_legacy_skill_links_are_migrated_after_preview(self):
+        (self.pi / "skills").mkdir()
+        paths = {
+            "wayfinder": ("wayfinder", "skills/planning/wayfinder"),
+            "test-driven-development": ("superpower/test-driven-development",
+                                        "vendor/superpowers/test-driven-development"),
+        }
+        for name, (old, _) in paths.items():
+            (self.pi / "skills" / name).symlink_to(self.repo / old)
+        result = self.run_cli()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name, (old, _) in paths.items():
+            self.assertEqual((self.pi / "skills" / name).readlink(), self.repo / old)
+        result = self.run_cli("--apply")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name, (_, new) in paths.items():
+            self.assertEqual((self.pi / "skills" / name).resolve(), self.repo / new)
+
+    def test_other_skill_symlink_is_preserved(self):
+        (self.pi / "skills").mkdir()
+        link = self.pi / "skills/wayfinder"
+        local_target = self.pi / "local-wayfinder"
+        link.symlink_to(local_target)
+        result = self.run_cli("--apply")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Different existing symlink", result.stderr)
+        self.assertEqual(link.readlink(), local_target)
+
     def test_all_components_install_and_second_preview_has_no_changes(self):
         settings = self.pi / "settings.json"
         settings.write_text('{"unrelated": true}', encoding="utf-8")
         result = self.run_cli("--apply")
         self.assertEqual(result.returncode, 0, result.stderr)
-        for rel in ("context-v2/tune.py", "quality-v2/quality_gate.py",
-                    "quality-v2/project_setup.py", "quality-v2/verify_pilot.py",
-                    "runtime-v2/writer_preflight.py", "runtime-v2/dashboard.py",
-                    "runtime-v2/reconcile_session.py"):
-            self.assertTrue((self.repo / rel).is_file(), rel)
-        for rel in ("context-v2/pi-v2-context.ts", "runtime-v2/pi-v2-guard.ts",
-                    "runtime-v2/pi-v2-route.ts"):
-            link = self.pi / "extensions" / Path(rel).name
-            self.assertEqual(link.resolve(), self.repo / rel)
-        self.assertEqual((self.pi / "skills/wayfinder").resolve(), self.repo / "wayfinder")
+        for name in ("quality_gate.py", "project_setup.py", "verify_pilot.py"):
+            self.assertTrue((self.repo / "quality-v2" / name).is_file(), name)
+        self.assertFalse((self.pi / "extensions").exists())
+        self.assertEqual((self.pi / "skills/wayfinder").resolve(), self.repo / "skills/planning/wayfinder")
         self.assertEqual((self.pi / "skills/system-archaeologist").resolve(),
-                         self.repo / "system-archaeologist")
+                         self.repo / "skills/planning/system-archaeologist")
         self.assertEqual((self.pi / "skills/test-driven-development").resolve(),
-                         self.repo / "superpower/test-driven-development")
+                         self.repo / "vendor/superpowers/test-driven-development")
         self.assertEqual(settings.read_text(encoding="utf-8"), '{"unrelated": true}')
         result = self.run_cli()
         self.assertEqual(result.returncode, 0, result.stderr)
