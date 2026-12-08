@@ -20,7 +20,7 @@ Reserve exact repository-relative files or directory prefixes (directory reserva
 The orchestrator owns plan transitions and acceptance. An implemented reservation may be released after the actual agent is confirmed stopped, not while it is still writing. A later correction gets a new task ID linked in the plan.
 For a guarded implementation, the registry requires recorded child identity
 and writer preflight before it accepts `finish --outcome implemented`. For an
-uncertain child, use [session reconciliation](../../runtime-v2/README.md#reconcile-an-uncertain-writer)
+uncertain child, use [session reconciliation](https://github.com/YajiHub/pi.dev/blob/main/workflows/runtime/README.md#reconcile-an-uncertain-writer)
 before deciding whether to finish or retry.
 
 For every task, record:

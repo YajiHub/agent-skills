@@ -5,12 +5,16 @@ Default is a read-only preview. Refuse conflicts before writing any file.
 import argparse
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 WORKFLOW_SKILLS = (
-    "wayfinder", "execute-phase", "wrap-up", "system-archaeologist", "codebase-xray",
-    "pair-navigator", "rubber-duck-grill", "grill-me", "impeccable", "agent-browser",
-    "caveman", "orchestrate", "qa-workflow", "design-review", "secure-development",
+    "planning/grill-me", "planning/system-archaeologist", "planning/wayfinder",
+    "delivery/execute-phase", "delivery/orchestrate", "delivery/wrap-up",
+    "learning/codebase-xray", "learning/pair-navigator", "learning/rubber-duck-grill",
+    "quality/qa-workflow", "quality/secure-development",
+    "design/agent-browser", "design/design-review", "design/impeccable", "design/portfolio-card",
+    "communication/caveman",
 )
 SUPERPOWER_SKILLS = (
     "systematic-debugging", "test-driven-development",
@@ -20,13 +24,12 @@ AGENTS = ("Explore", "expressive-dev", "hygiene-reviewer", "qa-tester",
           "architect", "product-analyst", "ux-designer", "data-viz-designer",
           "test-engineer", "release-verifier", "security-reviewer", "debugger",
           "integration-reviewer", "accessibility-reviewer")
-EXTENSIONS = ("runtime-v2/pi-v2-guard.ts", "runtime-v2/pi-v2-route.ts",
-              "context-v2/pi-v2-context.ts")
-FILES = ("PLAYBOOK.md", "PI-V2-QUICKSTART.md", "execute-phase/SKILL.md", "wayfinder/SKILL.md",
-         "wrap-up/SKILL.md", "templates/QA-PROFILE.md",
-         "orchestrate/SKILL.md", "orchestrate/references/contract.md",
-         "orchestrate/scripts/task_registry.py", "orchestrate/scripts/test_task_registry.py",
-         "qa-workflow/SKILL.md", "design-review/SKILL.md", "secure-development/SKILL.md",
+FILES = ("docs/PLAYBOOK.md", "docs/PI-V2-QUICKSTART.md", "skills/delivery/execute-phase/SKILL.md",
+         "skills/planning/wayfinder/SKILL.md", "skills/delivery/wrap-up/SKILL.md", "templates/QA-PROFILE.md",
+         "skills/delivery/orchestrate/SKILL.md", "skills/delivery/orchestrate/references/contract.md",
+         "skills/delivery/orchestrate/scripts/task_registry.py",
+         "skills/delivery/orchestrate/scripts/test_task_registry.py", "skills/quality/qa-workflow/SKILL.md",
+         "skills/design/design-review/SKILL.md", "skills/quality/secure-development/SKILL.md",
          "install-pi-v2.py", "test_install_pi_v2.py") + tuple(f"agents/{name}.md" for name in AGENTS)
 # Copy maintained source and tests, and leave local backups and caches behind.
 COMPONENT_SUFFIXES = {".py", ".ts", ".mjs", ".md", ".json"}
@@ -49,11 +52,11 @@ def main():
     copies, links, errors = [], [], []
     component_files = sorted(
         path.relative_to(source).as_posix()
-        for component in ("context-v2", "quality-v2", "runtime-v2")
+        for component in ("quality-v2",)
         for path in (source / component).iterdir()
         if path.is_file() and path.suffix in COMPONENT_SUFFIXES
     )
-    for rel in dict.fromkeys((*FILES, *EXTENSIONS, *component_files)):
+    for rel in dict.fromkeys((*FILES, *component_files)):
         src, dst = source / rel, repo / rel
         if not src.is_file():
             errors.append(f"Missing staged file: {rel}")
@@ -74,9 +77,9 @@ def main():
                 continue
         copies.append((src, dst))
     targets = [(pi / "agents" / f"{name}.md", repo / "agents" / f"{name}.md") for name in AGENTS]
-    targets += [(pi / "skills" / name, repo / name) for name in WORKFLOW_SKILLS]
-    targets += [(pi / "skills" / name, repo / "superpower" / name) for name in SUPERPOWER_SKILLS]
-    targets += [(pi / "extensions" / Path(rel).name, repo / rel) for rel in EXTENSIONS]
+    skill_paths = {Path(rel).name: repo / "skills" / rel for rel in WORKFLOW_SKILLS}
+    skill_paths.update({name: repo / "vendor/superpowers" / name for name in SUPERPOWER_SKILLS})
+    targets += [(pi / "skills" / name, target) for name, target in skill_paths.items()]
     pending_files = {dst for _, dst in copies}
     for link, target in targets:
         required_file = target / "SKILL.md" if link.parent.name == "skills" else target
@@ -84,6 +87,11 @@ def main():
             errors.append(f"Missing link target: {required_file}")
         if link.is_symlink():
             if link.resolve() != target.resolve():
+                if link.parent == pi / "skills":
+                    legacy_root = repo / "superpower" if link.name in SUPERPOWER_SKILLS else repo
+                    if link.resolve() == legacy_root / link.name:
+                        links.append((link, target))
+                        continue
                 errors.append(f"Different existing symlink: {link}")
         elif link.exists():
             errors.append(f"Existing non-symlink: {link}")
@@ -105,8 +113,14 @@ def main():
         dst.write_bytes(canonical(src.read_bytes()))
     for link, target in links:
         link.parent.mkdir(parents=True, exist_ok=True)
-        os.symlink(target, link, target_is_directory=target.is_dir())
-    print("Installed source files and missing symlinks; no existing links replaced.")
+        if link.is_symlink():
+            with tempfile.TemporaryDirectory(dir=link.parent) as temp:
+                replacement = Path(temp) / link.name
+                replacement.symlink_to(target, target_is_directory=True)
+                os.replace(replacement, link)
+        else:
+            os.symlink(target, link, target_is_directory=target.is_dir())
+    print("Installed source files and updated Pi links.")
 
 
 if __name__ == "__main__":

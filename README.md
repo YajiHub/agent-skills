@@ -1,6 +1,6 @@
 # YajiHub Agent Skills (`agent-skills`)
 
-Personal engineering skill library for **Pi** (`@mariozechner/pi-coding-agent`) and compatible AI coding harnesses.
+Personal engineering skill library for **Pi** (`@earendil-works/pi-coding-agent`) and compatible AI coding harnesses.
 
 Built around three core principles:
 1. **Interpretable Context Methodology (ICM — "One Home Per Fact"):** Stop the AI from re-reading the entire repository from scratch every session. Every repo uses a root `AGENTS.md` routing table, an architecture index (`docs/SYSTEM_ATLAS.md`), a decision map (`planning/`), dated session notes (`docs/sessions/`), and a running knowledge-gap log (`docs/learning/gaps.md`).
@@ -10,48 +10,39 @@ Built around three core principles:
    them. Plans scale from single-session Compact Mode to multi-session Map
    Mode via `wayfinder`.
 
-See [PLAYBOOK.md](PLAYBOOK.md) for what to run in each situation. Subagent definitions live in [`agents/`](agents/).
+See [PLAYBOOK.md](docs/PLAYBOOK.md) for what to run in each situation. Subagent definitions live in [`agents/`](agents/).
 
 ## Pi v2
 
-Use the [quickstart](PI-V2-QUICKSTART.md) to link the workflow into Pi and
+Use the [quickstart](docs/PI-V2-QUICKSTART.md) to link the workflow into Pi and
 onboard a Git project. Small fixes run inline. Delegated work uses scoped
 specialists, a shared task registry and an opt-in dispatch guard.
 [Quality v2](quality-v2/README.md) covers role-based QA and release evidence,
-and [Secure Development](secure-development/SKILL.md) covers defensive review.
+and [Secure Development](skills/quality/secure-development/SKILL.md) covers defensive review.
 
-Verified on Pi 1.7.0 with 19 workflow skills and 14 agent definitions.
-See the [runtime guide](runtime-v2/README.md) for writer isolation, session
+Verified on Pi 1.7.0 with 20 linked skills and 14 agent definitions.
+See the [runtime guide](https://github.com/YajiHub/pi.dev/blob/main/workflows/runtime/README.md) for writer isolation, session
 recovery and the quick-fix benchmark.
 
----
-
-## Repository Structure
-
-```text
-agent-skills/
-├── README.md
-├── skills-lock.json        # Third-party skills only (custom skills are NOT listed, so `npx skills update` never overwrites them)
-├── system-archaeologist/   # Reverse-engineer repo -> docs/system-atlas.html + SYSTEM_ATLAS.md
-├── wayfinder/              # Adaptive planner (Compact Mode + Multi-Session Map Mode) with ownership tags
-├── execute-phase/          # Executes ONE plan phase task-by-task, respecting 🧑/🤝/🤖 tags
-├── wrap-up/                # One-command end of session: verify -> ownership check -> session note + gaps log
-├── codebase-xray/          # End-to-end feature tracer + mental-model quizzer
-├── pair-navigator/         # Driver/Navigator mode (user writes code, AI coaches)
-├── rubber-duck-grill/      # Deep 3-round diff defense quiz (before reviews / capstone defense)
-├── grill-me/               # One-question-at-a-time interview to stress-test a rough idea
-├── impeccable/             # High-craft UI/UX design, audit, polish, and live browser tools
-├── agent-browser/          # Browser automation and visual verification
-├── caveman/                # Ultra-terse, zero-fluff response mode
-└── superpower/             # Vendored obra/superpowers skills (only 4 are linked; see below)
-    ├── systematic-debugging/
-    ├── test-driven-development/
-    ├── verification-before-completion/
-    ├── requesting-code-review/
-    └── ... (reference only, not linked)
-```
+[Pi Workspace UI v2](https://github.com/YajiHub/pi.dev/blob/main/workflows/workspace-ui/README.md) covers the Graphite WezTerm
+theme, adaptive Pi layouts, and profile installation and rollback.
 
 ---
+
+## Repository layout
+
+| Directory | Contents |
+| --- | --- |
+| [`skills/planning/`](skills/planning/) | Idea review, architecture mapping, and planning |
+| [`skills/delivery/`](skills/delivery/) | Phase execution, orchestration, and session wrap-up |
+| [`skills/learning/`](skills/learning/) | Code tracing, pair navigation, and review drills |
+| [`skills/quality/`](skills/quality/) | Functional QA and defensive development |
+| [`skills/design/`](skills/design/) | UI review, browser checks, design craft, and portfolio cards |
+| [`skills/communication/`](skills/communication/) | Concise output with Caveman |
+| [`vendor/superpowers/`](vendor/superpowers/) | Vendored Superpowers skills |
+| [`agents/`](agents/) and [`templates/`](templates/) | Subagent definitions and reusable templates |
+| [`docs/`](docs/) | Pi quickstart and workflow playbook |
+| [`quality-v2/`](quality-v2/) | QA matrices, release evidence, and design briefs |
 
 ## Master Skill Catalog
 
@@ -73,19 +64,29 @@ agent-skills/
 | **`pair-navigator`** | `/skill:pair-navigator` | Manual | **Forbids the AI from editing files.** You drive the keyboard; the AI gives 10–20 line checkpoints, file/function pointers, and hints, then reviews your edits when saved. |
 | **`rubber-duck-grill`** | `/skill:rubber-duck-grill` | Manual | **Deep defense drill.** Audits your `git diff` and quizzes you across 3 rounds: **1. Data Flow**, **2. Failure & Debugging**, **3. Architectural Why**. Use before code reviews, demos, or a capstone defense (the everyday version is built into `wrap-up`). |
 
-### 3. UI Craft, Browser & Output Control
+### 3. UI Craft, Portfolio & Output Control
 
 | Skill | Command | Purpose |
 | :--- | :--- | :--- |
 | **`impeccable`** | `/skill:impeccable` | Comprehensive UI/UX craft system (`audit`, `polish`, `clarify`, `harden`, `adapt`, `typeset`, `colorize`, `animate`, `critique`) with reference guides and live DOM scripts. |
 | **`agent-browser`** | `/skill:agent-browser` | Headless/live browser inspection and UI workflow verification. |
+| **`portfolio-card`** | `/skill:portfolio-card` | Builds a portfolio project card from repository evidence. |
 | **`caveman`** | `/skill:caveman` | Strips out conversational filler for ultra-concise technical answers. |
 
-### 4. Superpower Quality Suite (`superpower/*`)
+### 4. Delivery and Quality
+
+| Skill | Command | Purpose |
+| --- | --- | --- |
+| **`orchestrate`** | `/skill:orchestrate` | Coordinates scoped delegation and verifies dispatch evidence. |
+| **`qa-workflow`** | `/skill:qa-workflow` | Checks actual role journeys and acceptance evidence. |
+| **`design-review`** | `/skill:design-review` | Reviews rendered interfaces, charts, and exports. |
+| **`secure-development`** | `/skill:secure-development` | Reviews trust boundaries and defensive controls. |
+
+### 5. Superpowers Quality Suite (`vendor/superpowers/`)
 
 > **Note:** These are vendored from `obra/superpowers`. Only the 4 skills below are linked into Pi; they work on their own and only reference each other. The rest (e.g. `executing-plans`, `brainstorming`, `writing-plans`, `using-superpowers`) depend on the full Superpowers chain and are kept for reference only. `executing-plans` is replaced by `execute-phase`.
 
-| Skill (`superpower/<name>`) | Command | Linked? | Purpose |
+| Skill (`vendor/superpowers/<name>`) | Command | Linked? | Purpose |
 | :--- | :--- | :--- | :--- |
 | **`systematic-debugging`** | `/skill:systematic-debugging` | **Yes** | Enforces Reproduce -> Trace -> Isolate Root Cause -> Fix instead of blind guessing. |
 | **`test-driven-development`** | `/skill:test-driven-development` | **Yes** | Enforces strict RED (watch test fail first) -> GREEN -> Refactor. |
@@ -97,79 +98,10 @@ agent-skills/
 
 ---
 
-## Standard Project Lifecycle & Playbooks
+## Standard project lifecycle
 
-### Phase 1: Onboarding & Decluttering a Repo (Do Once)
-1. **Map the System:**
-   ```text
-   /skill:system-archaeologist
-   ```
-   Opens `docs/system-atlas.html` (visual cockpit) and writes `docs/SYSTEM_ATLAS.md` (lean AI index).
-2. **Chart the Master Plan:**
-   ```text
-   /skill:wayfinder Read docs/SYSTEM_ATLAS.md. Help me prioritize what to wire or build first and set up our planning/MAP.md.
-   ```
-3. **Initialize ICM Routing (`AGENTS.md`):**
-   ```text
-   /skill:wrap-up
-   ```
-
----
-
-### Phase 2: Planning vs. Coding (The Traffic Light Rule)
-
-Check `planning/<slug>/MAP.md` (or `AGENTS.md`) to see which mode to run:
-
-- **🟡 Rough idea, not sure it's worth planning yet:** Run **`/skill:grill-me`** first.
-- **🔴 Unchecked `[ ]` decisions block the next Phase:** Run **`/skill:wayfinder`**.
-  ```text
-  /skill:wayfinder Continue from AGENTS.md and planning/<slug>/MAP.md. Let's resolve the open decisions for the next phase one at a time.
-  ```
-- **🟢 Decisions for the current Phase are locked (`[x]` / `EMPTY` frontier):** Run **`/skill:execute-phase`**.
-  ```text
-  /skill:execute-phase Read AGENTS.md and planning/<slug>/MAP.md. Execute Phase X.
-  ```
-  `execute-phase` writes 🤖 tasks, co-writes 🤝 tasks, and coaches you on 🧑 tasks. To code a whole phase yourself instead:
-  ```text
-  /skill:pair-navigator Coach me step-by-step through implementing Phase X myself.
-  ```
-- **🐞 Something broke:** Run **`/skill:systematic-debugging`** (agent investigates) or **`/skill:pair-navigator`** (you investigate, AI coaches).
-
----
-
-### Phase 3: End-of-Session Ritual (Every Session)
-
-One command before closing your terminal:
-```text
-/skill:wrap-up
-```
-It verifies (tests/linters with real output), asks 0–3 ownership questions based on the diff size, writes the session note, logs your knowledge gaps, and updates `AGENTS.md`.
-
-Before a code review, demo, or defense, also run the deep drill:
-```text
-/skill:rubber-duck-grill
-```
-
----
-
-### Phase 4: End-of-Phase Milestone (Delta Atlas Refresh)
-
-Whenever a full Phase finishes (e.g., mock screens become live API screens):
-```text
-/skill:system-archaeologist Incremental refresh of docs/SYSTEM_ATLAS.md and docs/system-atlas.html based on recent docs/sessions/ notes and git diff. Update the Truth Matrix and study path.
-```
-
----
-
-### Weekly: Close Your Knowledge Gaps
-
-Open `docs/learning/gaps.md`, pick 1–2 unchecked items, and study them on the real code:
-```text
-/skill:codebase-xray Explain <concept> using <file/function from the gap>. Then quiz me.
-```
-`wrap-up` ticks a gap `[x]` once you answer it correctly in a later session.
-
----
+Use the [playbook](docs/PLAYBOOK.md) for onboarding, deciding what to build,
+executing phases, checking ownership, and resuming work across sessions.
 
 ## ICM ("One Home Per Fact") Repository Convention
 
@@ -187,57 +119,19 @@ Every project using these skills keeps five non-overlapping homes for knowledge:
 
 ## Installation & Symlink Setup
 
-Use the [Pi v2 quickstart](PI-V2-QUICKSTART.md) to install all documented
-workflow links, audit the Pi profile and onboard a project. The manual
-options below cover selective installs.
-
-### Method 1: Local Clone + Flat Symlinks into Pi (Recommended)
-
-Pi expects skills inside `~/.pi/agent/skills/<skill-name>/SKILL.md`. Cloning this repo to `~/agent-skills` and symlinking individual folders lets you edit skills locally and flatten cherry-picked `superpower/` skills:
+From your source checkout, preview and apply the Pi links.
 
 ```bash
-# 1. Clone repo
-git clone https://github.com/YajiHub/agent-skills.git ~/agent-skills
-mkdir -p ~/.pi/agent/skills
-
-# 2. Link the 11 top-level skills
-for skill in wayfinder execute-phase wrap-up system-archaeologist codebase-xray pair-navigator rubber-duck-grill grill-me impeccable agent-browser caveman; do
-  ln -sfn ~/agent-skills/$skill ~/.pi/agent/skills/$skill
-done
-
-# 3. Flatten and link the 4 Superpower quality skills
-for sp_skill in systematic-debugging test-driven-development verification-before-completion requesting-code-review; do
-  ln -sfn ~/agent-skills/superpower/$sp_skill ~/.pi/agent/skills/$sp_skill
-done
-
-# 4. Verify active links (every entry should point into ~/agent-skills)
-ls -la ~/.pi/agent/skills
-```
-Run `/reload` inside Pi to activate immediately.
-
-**Unlinking a skill** (keeps it in the repo): `rm ~/.pi/agent/skills/<skill-name>`. No trailing slash, or `rm` will act on the real folder the link points to.
-
-### Method 2: Via `npx skills` CLI (Selective Install from GitHub)
-
-```bash
-# List all skills (including nested superpower/ skills)
-npx skills add YajiHub/agent-skills --list --full-depth
-
-# Install top-level custom skills globally for Pi
-npx skills add YajiHub/agent-skills \
-  -s wayfinder -s execute-phase -s wrap-up -s system-archaeologist \
-  -s codebase-xray -s pair-navigator -s rubber-duck-grill \
-  -s grill-me -s impeccable -s agent-browser -s caveman \
-  -a pi -g
-
-# Install cherry-picked Superpower skills from the superpower/ subpath
-npx skills add YajiHub/agent-skills/superpower \
-  -s systematic-debugging -s test-driven-development \
-  -s verification-before-completion -s requesting-code-review \
-  -a pi -g
+python3 install-pi-v2.py
+python3 install-pi-v2.py --apply
 ```
 
----
+The installer keeps Pi's flat `~/.pi/agent/skills/<skill-name>` layout and
+migrates existing links from the old repository layout. For setup and project
+onboarding, see the [Pi v2 quickstart](docs/PI-V2-QUICKSTART.md).
+
+For a selective install in another harness, use the skill folder from the table
+above. Pi users can reload the session with `/reload` after installing.
 
 ## Authoring Rules for Skills in This Repo
 

@@ -8,7 +8,6 @@ AGENTS = ("debugger", "integration-reviewer", "accessibility-reviewer")
 FILES = ("quality-v2/qa-matrix.json", "quality-v2/quality_gate.py",
          "quality-v2/test_quality_gate.py", "quality-v2/DESIGN-BRIEF.md",
          "quality-v2/README.md", "quality-v2/install.py",
-         "runtime-v2/dashboard.py", "quality-v2/test_dashboard.py",
          "quality-v2/WEZTERM.md") + tuple(f"agents/{a}.md" for a in AGENTS)
 
 

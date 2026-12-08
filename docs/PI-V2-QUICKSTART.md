@@ -7,17 +7,16 @@ The working source is `~/agent-skills`. The live Pi profile is
 
 ```sh
 python3 install-pi-v2.py
-python3 runtime-v2/audit.py
+python3 ~/.pi/agent/workflows/runtime/audit.py
 ```
 
-The installer previews missing agent, workflow skill and extension links,
+The installer previews missing agent links and new or relocated skill links,
 including Wayfinder, Execute Phase, Wrap Up, and the QA and design skills. Use
-`--apply` to create those links after reviewing the preview. From a separate
+`--apply` to create or update those links after reviewing the preview. From a separate
 staging copy of the current source, use `--repo /path/to/linux/checkout` to
-preview a source import. The installer refuses conflicting files and links.
-Keep the existing package, provider, trust and compaction settings. The three
-Pi v2 extension links point back to this repository; the live profile also
-lists their absolute paths in `settings.json`. Use `/pi-v2-route` and
+preview a source import into a checkout with the grouped layout. The installer preserves unrelated links and rejects conflicts.
+Keep the existing package, provider, trust and compaction settings. The Pi extensions and their local links are maintained in the
+[Pi profile repository](https://github.com/YajiHub/pi.dev). Use `/pi-v2-route` and
 `/pi-v2-context` after startup to confirm both command extensions loaded.
 
 Start Pi from your normal interactive WSL shell. If a non-interactive shell
@@ -38,8 +37,8 @@ operations that appear read-only.
 | Release | `release-verifier` and evidence from the integrated revision |
 
 Use [the playbook](PLAYBOOK.md) for phase and learning workflows. The
-[runtime guide](runtime-v2/README.md) covers reservations, worktrees and
-recovery. Check [provider routing evidence](runtime-v2/PROVIDER-ROUTING.md)
+[runtime guide](https://github.com/YajiHub/pi.dev/blob/main/workflows/runtime/README.md) covers reservations, worktrees and
+recovery. Check [provider routing evidence](https://github.com/YajiHub/pi.dev/blob/main/workflows/runtime/PROVIDER-ROUTING.md)
 before choosing a route for guarded writes.
 
 For a local inline fix, launch Pi with the coding tools and Pi Lens
@@ -57,7 +56,7 @@ when you need the skill router, agent dispatch, design tools or integrations.
 to hide it. The existing split-view
 commands include `/split`, `/split-height 8`, `/split-thinking`,
 `/split-tools`, `/split-diff`, `/files` and `/split-save`.
-Run `python3 ~/agent-skills/runtime-v2/dashboard.py --watch 3` from the
+Run `python3 ~/.pi/agent/workflows/runtime/dashboard.py --watch 3` from the
 project root when you need a separate registry view.
 
 ## Onboard a project
@@ -79,9 +78,9 @@ sessions or providers.
 
 Run small fixes inline. Delegate a narrow brief when specialist evidence or
 independent work matters. Give writers the task ID, file scope and verification
-command. Use the [defensive review workflow](secure-development/SKILL.md) for
+command. Use the [defensive review workflow](../skills/quality/secure-development/SKILL.md) for
 trust boundaries, and verify the actual role journey and persisted state before
-accepting a feature. Use [design review](design-review/SKILL.md) for rendered UI,
+accepting a feature. Use [design review](../skills/design/design-review/SKILL.md) for rendered UI,
 charts and export parity. Choose provider and design references when the
 project calls for them.
 

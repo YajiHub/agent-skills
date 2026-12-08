@@ -19,7 +19,7 @@ The orchestrator is replaceable; project state is not. Work from the project's A
 
 Give agents the brief, minimal relevant context, and pointers, not a transcript. Distinguish read-only discovery, implementation, review, and QA. Record evidence at each boundary. Keep tool output targeted; summarize large test output, use bounded reads, avoid repeated full files, and checkpoint before context becomes unwieldy.
 
-If a task is already running or its outcome is unknown, reconcile its session and evidence before reassigning. For guarded writers with missing identity, use `~/agent-skills/runtime-v2/reconcile_session.py`. Never assume a timeout means it stopped. If no dispatcher is available, do not claim an agent ran.
+If a task is already running or its outcome is unknown, reconcile its session and evidence before reassigning. For guarded writers with missing identity, use `~/.pi/agent/workflows/runtime/reconcile_session.py`. Never assume a timeout means it stopped. If no dispatcher is available, do not claim an agent ran.
 
 ## Acceptance
 
@@ -30,7 +30,7 @@ procedures. The source repository's quality-v2/qa-matrix.json and DESIGN-BRIEF.m
 are reusable templates. Fill the matrix before delegating implementation;
 run quality-v2/quality_gate.py after evidence is recorded, then independently
 inspect the underlying artifacts. An evidence-completeness check is not release
-approval. Use runtime-v2/dashboard.py for a compact read-only registry view.
+approval. Use `~/.pi/agent/workflows/runtime/dashboard.py` for a compact read-only registry view.
 
 ## Provider handoff
 

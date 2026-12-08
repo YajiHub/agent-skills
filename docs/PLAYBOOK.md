@@ -64,7 +64,7 @@ Skip grill-me if the idea is already clear.
 2. `/skill:wayfinder Read docs/SYSTEM_ATLAS.md and help me pick what to wire first.`
 3. `/skill:wrap-up`.
 
-Also create `docs/testing/QA-PROFILE.md` from `templates/QA-PROFILE.md` once, so qa-tester can run the app.
+Also create `docs/testing/QA-PROFILE.md` from [the QA profile template](../templates/QA-PROFILE.md) once, so qa-tester can run the app.
 
 ### 4. Resolving decisions (planning day)
 `/skill:wayfinder continue planning/<slug>/MAP.md`. One decision at a time.
