@@ -15,7 +15,8 @@ required evidence is independently verified.
 | Comprehensive QA | qa-workflow |
 | UI/report redesign | design-review, then implementation and visual verification |
 | Release | release-verifier with the integrated acceptance matrix |
-| Defensive review | secure-development |
+| Defensive review | secure-development, plus sharp-edges for APIs and settings |
+| Dependency check | supply-chain-risk-auditor |
 
 The README says what each skill is. This file says **which one to type in every situation**.
 
@@ -36,6 +37,9 @@ It reads `AGENTS.md`, the plan, the last session note, and git, then tells you e
 | Phase is unblocked, bigger | `/execute-phase next phase, use subagents` |
 | I want to write the code myself | `/pair-navigator coach me through Phase X` |
 | Something is broken | `/systematic-debugging <symptom>`, or `/pair-navigator` to find it yourself |
+| Starting a new screen or app UI | `/ui-ux-pro-max <product type, audience, mood>`, then build, then `/impeccable critique` |
+| Added or upgraded dependencies, or before a release | `/supply-chain-risk-auditor` |
+| Designing an API, config file or auth flow | `/sharp-edges <path>` |
 | Tiny change (typo, label, color) | Just ask for it in plain words. No skill needed. |
 | Done for today | `/wrap-up` |
 | Finished a whole phase / milestone | commit → `/system-archaeologist incremental refresh` → `/wrap-up` |
@@ -130,7 +134,9 @@ Don't switch. Say "park this: <idea>". Wrap-up records it, and wayfinder later p
 Ask directly ("change the button label to Save"). No skills. Run `/wrap-up` at the end of the day as usual.
 
 ### 15. UI work inside a phase
-Add `/impeccable <audit|polish|...>` for design quality and `/agent-browser` to check it visually, after the phase's logic is done.
+1. Before building a new screen: `/ui-ux-pro-max <product type, audience, mood>`. It returns a style, palette, font pair, layout pattern and the UX rules to follow. Choose from it; do not take it blindly.
+2. After the phase's logic is done: `/impeccable <audit|polish|...>` for design quality.
+3. `/agent-browser` to check it visually at phone and desktop widths.
 
 ### 16. Phase finished
 1. Read the diff and commit.

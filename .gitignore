@@ -5,3 +5,6 @@
 
 # Local snapshots created while updating skills.
 *.md.before-*
+
+# Python bytecode from running skill scripts.
+__pycache__/

@@ -30,8 +30,8 @@ covers role-based QA and release evidence, and
 | [`skills/planning/`](skills/planning/) | Idea review, architecture mapping, and planning |
 | [`skills/delivery/`](skills/delivery/) | Phase execution, orchestration, and session wrap-up |
 | [`skills/learning/`](skills/learning/) | Code tracing, pair navigation, and review drills |
-| [`skills/quality/`](skills/quality/) | Functional QA and defensive development |
-| [`skills/design/`](skills/design/) | UI review, browser checks, design craft, and portfolio cards |
+| [`skills/quality/`](skills/quality/) | Functional QA, defensive development, footgun review and dependency audits |
+| [`skills/design/`](skills/design/) | UI review, browser checks, design craft, design-system data and portfolio cards |
 | [`skills/communication/`](skills/communication/) | Concise output with Caveman |
 | [`vendor/superpowers/`](vendor/superpowers/) | Vendored Superpowers skills |
 | [`agents/`](agents/) and [`templates/`](templates/) | Subagent definitions and reusable templates |
@@ -63,6 +63,7 @@ covers role-based QA and release evidence, and
 | Skill | Command | Purpose |
 | :--- | :--- | :--- |
 | **`impeccable`** | `/impeccable` | Comprehensive UI/UX craft system (`audit`, `polish`, `clarify`, `harden`, `adapt`, `typeset`, `colorize`, `animate`, `critique`) with reference guides and live DOM scripts. |
+| **`ui-ux-pro-max`** | `/ui-ux-pro-max` | Searchable design data (styles, palettes, font pairings, UX rules, chart types) and a design-system generator. Use it to pick a direction before building; use `impeccable` to craft and critique the result. Third-party, see below. |
 | **`agent-browser`** | `/agent-browser` | Headless/live browser inspection and UI workflow verification. |
 | **`portfolio-card`** | `/portfolio-card` | Builds a portfolio project card from repository evidence. |
 | **`caveman`** | `/caveman` | Strips out conversational filler for ultra-concise technical answers. |
@@ -75,6 +76,20 @@ covers role-based QA and release evidence, and
 | **`qa-workflow`** | `/qa-workflow` | Checks actual role journeys and acceptance evidence. |
 | **`design-review`** | `/design-review` | Reviews rendered interfaces, charts, and exports. |
 | **`secure-development`** | `/secure-development` | Reviews trust boundaries and defensive controls. |
+| **`sharp-edges`** | `/sharp-edges` | Finds APIs and settings where the easy path is the insecure one (weak defaults, algorithm choice, silent failures). Third-party. |
+| **`supply-chain-risk-auditor`** | `/supply-chain-risk-auditor` | Audits direct dependencies for advisories, abandonment, deprecation and single-maintainer risk, and checks the lockfile's transitive packages for advisories. Needs `uv` and network access; never installs or runs dependencies. Third-party. |
+
+### Third-party skills
+
+These are copied unchanged at a pinned commit. Each folder has the upstream
+`LICENSE` and a `SOURCE.md` with the repository, commit and what was checked.
+They are not in `skills-lock.json`, so `npx skills update` will not move them;
+to update one, read the upstream diff and copy the folder again.
+
+| Skill | Upstream | Licence |
+| --- | --- | --- |
+| `ui-ux-pro-max` | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | MIT |
+| `sharp-edges`, `supply-chain-risk-auditor` | [trailofbits/skills](https://github.com/trailofbits/skills) | CC BY-SA 4.0 |
 
 ### 5. Superpowers Quality Suite (`vendor/superpowers/`)
 
