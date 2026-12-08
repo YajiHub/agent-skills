@@ -16,7 +16,7 @@ sizes before claiming visual verification. For exports, inspect generated PDF
 and spreadsheet contents and totals. If visual access is unavailable, record
 BLOCKED and provide a manual inspection checklist.
 
-Use the source repository's quality-v2/DESIGN-BRIEF.md to define visual and
+Use the source repository's qa/DESIGN-BRIEF.md to define visual and
 data acceptance before code. For web, use existing local browser inspection
 or Playwright with stable test fixtures and viewport. For desktop/mobile, use
 the platform's actual rendering/test workflow. Do not add a chart library

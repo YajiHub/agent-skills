@@ -19,4 +19,4 @@ Your job is to find the holes in my idea before I build it. Do not write code or
 3. Go after the weakest spot first: unclear rules, edge cases, failure modes, scope creep.
 4. When I say "enough" (or nothing important is left), summarize in 4 short lists:
    Decided / Still open / Risks / Out of scope.
-   Suggest /skill:wayfinder if it needs a real plan.
+   Suggest /wayfinder if it needs a real plan.

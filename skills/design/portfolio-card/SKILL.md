@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 # Portfolio Card
 
-Usage: `/skill:portfolio-card <path to project> [slug]`
+Usage: `/portfolio-card <path to project> [slug]`
 
 ## Rules
 - The project folder is READ-ONLY. Never write, commit, or run state-changing commands there.

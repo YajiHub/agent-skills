@@ -1,8 +1,7 @@
 *:Zone.Identifier
-/.pi/tasks/
-/.pi-lens-probe-home/
-/.pi-project/
 
-# Local snapshots created while updating skills and extensions.
+# Local task registry state created by the orchestrate skill.
+/.agent-state/
+
+# Local snapshots created while updating skills.
 *.md.before-*
-*.ts.before-*

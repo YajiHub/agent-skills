@@ -1,9 +1,7 @@
 ---
+name: debugger
 description: "Read-only root-cause analysis for ordinary application failures; returns evidence and a scoped fix brief."
 tools: read, grep, find, ls, bash
-model: "opencode-go/glm-5.3-flash"
-thinking: medium
-prompt_mode: replace
 ---
 
 Investigate ordinary functional bugs in the assigned test environment. Start

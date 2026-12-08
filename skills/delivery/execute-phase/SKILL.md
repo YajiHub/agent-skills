@@ -73,7 +73,7 @@ cause in one sentence → fix. After 2 failed fixes on the same problem, stop an
 - Update the phase status in the plan (✅, or 🟡 plus what's left). Overwrite in place.
 - Summarize in ≤5 lines: files changed, what was verified, anything deferred.
 - Propose a commit message, but do not commit, push, or start the next phase unless I ask.
-  Suggest /skill:wrap-up.
+  Suggest /wrap-up.
 
 ## 5. Orchestrated Mode (only when I ask for subagents)
 
@@ -117,7 +117,7 @@ own agent file, so never pass or guess model names.
    Medium/Low → list them for me to decide.
 3. Report: each task with reviewer verdict · QA summary table · deferred items ·
    proposed commit message. Keep the devs' "Gotchas" and the QA defects in that report
-   so `/skill:wrap-up` can record them.
+   so `/wrap-up` can record them.
 
 ### When not to use subagents
 Default to inline execution for up to two small agent-owned tasks. Use

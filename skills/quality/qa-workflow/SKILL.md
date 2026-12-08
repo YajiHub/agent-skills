@@ -18,7 +18,7 @@ independently, then integration/release acceptance at the final revision.
 Use test-engineer for tests, qa-tester for investigation and release-verifier
 for final acceptance when delegation is authorized.
 
-Use quality-v2/qa-matrix.json from the agent-skills source repository as the
+Use qa/qa-matrix.json from the agent-skills source repository as the
 acceptance record. Each case has distinct role, journey, expected observable
 result, required evidence levels, verifier, revision, method and outcome.
 The quality gate validates record completeness only. A source-only review

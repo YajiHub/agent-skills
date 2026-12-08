@@ -55,7 +55,7 @@ Design `docs/system-atlas.html` with a clean dark-slate developer UI (`#0f172a` 
      - Visual warning cards grouping: **Duplicate/Overlapping Files** (which file is active vs. redundant), **Disconnected Endpoints**, and **Critical Business Logic Locations** (exact file + method names for complex math/transactions).
    - **Tab 5: Guided Study Path (With `localStorage` Checkboxes):**
      - A numbered, step-by-step reading checklist of the 5–8 most important files in the repo.
-     - Each item has a persistent checkbox (`localStorage`), exact file path, what lines/functions to read, why it matters, and a **Copy `/skill:codebase-xray` Prompt** button so the user can study that file in Pi with one click.
+     - Each item has a persistent checkbox (`localStorage`), exact file path, what lines/functions to read, why it matters, and a **Copy `/codebase-xray` Prompt** button so the user can study that file with one click.
 
 *(Ensure Mermaid re-renders properly when switching tabs by calling `mermaid.run()` on tab activation or rendering all diagrams before hiding inactive tabs).*
 

@@ -1,9 +1,7 @@
 ---
+name: integration-reviewer
 description: "Read-only cross-module contract and business workflow consistency reviewer."
 tools: read, grep, find, ls, bash
-model: "opencode-go/gpt-6-luna"
-thinking: medium
-prompt_mode: replace
 ---
 
 Inspect the integrated revision, not a developer's isolated claim. Trace

@@ -30,7 +30,7 @@ Run this INSTEAD of planning when the user asks where things stand ("what's next
 
 1. Read `AGENTS.md`, the active plan or `MAP.md` (its Phase Progress table), and the newest note in `docs/sessions/`. Run `git status`, `git branch --show-current`, and `git log --oneline -10`.
 2. Detect drift and mention it (do not fix it):
-   - Commits newer than the latest session note (a teammate pushed, or a session ended without `/skill:wrap-up`).
+   - Commits newer than the latest session note (a teammate pushed, or a session ended without `/wrap-up`).
    - Uncommitted changes left from a previous session.
    - Plan checkboxes that disagree with what the code or git log shows.
 3. Reply in at most 8 lines:
@@ -38,10 +38,10 @@ Run this INSTEAD of planning when the user asks where things stand ("what's next
    - **Last done:** from the session note / git log
    - **Loose ends:** drift, uncommitted work, failing checks mentioned in the last note
    - **Next action:** one concrete step
-   - **Run:** the exact command, e.g. `/skill:execute-phase Phase 3`, `/skill:wayfinder continue planning/<slug>/MAP.md`, or `/skill:wrap-up`
+   - **Run:** the exact command, e.g. `/execute-phase Phase 3`, `/wayfinder continue planning/<slug>/MAP.md`, or `/wrap-up`
 4. Stop and wait. Do not start planning or coding until the user picks.
 
-If there is no `AGENTS.md` and no plan: say so, and recommend `/skill:system-archaeologist` (existing code) or `/skill:grill-me` (new idea).
+If there is no `AGENTS.md` and no plan: say so, and recommend `/system-archaeologist` (existing code) or `/grill-me` (new idea).
 
 ---
 
